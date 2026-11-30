@@ -90,7 +90,7 @@ button:hover{background:#79542d!important}
 <script type="application/json" id="fe-email-campaign-config">{"id":"bodas-exclusivas-es","sector":"Bodas exclusivas","sender":"info@flamencoevents.net","language":"es","dailyLimit":20,"startDate":null,"followupDays":7,"enabled":false,"dryRun":true,"timezone":"Europe/Madrid"}</script>
 <p class="muted">Configuración inicial registrada. No hay motor de envío conectado a esta ficha ni programación activa. No se importarán directorios públicos como destinatarios autorizados.</p>
 <h4>Requisitos antes de activar</h4><ul><li>Verificar remitente y dominio en Brevo.</li><li>Registrar contactos con autorización o excepción legal documentada.</li><li>Aprobar plantilla inicial y seguimiento; incluir baja.</li><li>Validar límite diario, exclusiones, detección de respuestas y prevención de duplicados en el servidor.</li><li>Realizar prueba interna y obtener aprobación expresa para activar.</li></ul>
-<button type="button" disabled>Activar campaña (bloqueado)</button>
+<button type="button" id="brevo-check">Comprobar conexión con Brevo</button> <button type="button" disabled>Activar campaña (bloqueado)</button><p id="brevo-check-result" role="status" class="muted"></p>
 </article>
 <div class="note"><b>En preparación, sin envíos.</b> El registro interno de candidatos, la cualificación y el traspaso automático a la bandeja Comercial siguen en pruebas. Las bases públicas no se han importado a Supabase y no hay campañas activadas.</div>
 </section>
@@ -129,6 +129,7 @@ return '<tr><td>'+esc(t.id)+'</td><td><a href="'+taskHref(t.id)+'"><b>'+esc(t.ti
 $('count').textContent=rows.length+' de '+TASKS.length+' tareas';
 $('completed-count').textContent=[...records.values()].filter(x=>x.state==='Completada').length;
 }
+$('brevo-check').addEventListener('click',async()=>{const btn=$('brevo-check'),out=$('brevo-check-result');if(!db||!actor)return;btn.disabled=true;out.textContent='Comprobando sin enviar correos…';try{const {data,error}=await db.functions.invoke('marketing-brevo-check',{body:{}});if(error)throw error;out.textContent=data.connected?'Brevo conectado. Remitente: '+(data.senderActive?'activo':data.senderFound?'inactivo':'no encontrado')+'. Dominio: '+(data.domainAuthenticated===true?'autenticado':data.domainAuthenticated===false?'no autenticado':'sin confirmar')+'. Envíos bloqueados.':'No se confirmó conexión: '+(data.reason||('HTTP '+data.providerStatus))+'.';}catch{out.textContent='No se pudo completar la comprobación. Revisa acceso de administrador y conexión.';}finally{btn.disabled=false;}});
 cat.addEventListener('change',draw);pri.addEventListener('change',draw);draw();
 function openEditor(id){const t=TASKS.find(x=>x.id===id);if(!t||!actor)return;editing=id;const p=records.get(id)||{},f=$('task-form');$('editor-task-title').textContent=id+' · '+t.title;for(const key of ['state','owner_label','next_action','evidence_note','evidence_url'])f.elements[key].value=p[key]|| (key==='state'?'Pendiente':'');$('task-save-result').textContent='';$('task-editor').classList.remove('hidden');f.elements.state.focus()}
 function closeEditor(){$('task-editor').classList.add('hidden');editing=null}
