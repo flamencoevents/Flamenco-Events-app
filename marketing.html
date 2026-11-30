@@ -76,7 +76,23 @@ button:hover{background:#79542d!important}
  <div class="fe-mkt-stages" aria-label="Flujo de trabajo">
   <span>Investigación</span><span>Verificación</span><span>Cualificación</span><span>Validación administrativa</span><span>Traspaso a Comercial</span>
  </div>
- <div class="note"><b>En preparación, sin envíos.</b> El registro interno de candidatos, la cualificación y el traspaso automático a la bandeja Comercial siguen en pruebas. Las bases públicas no se han importado a Supabase y no hay campañas activadas.</div>
+ <article class="card" id="email-marketing" style="margin:18px 0">
+<h3>Email marketing · Bodas exclusivas</h3>
+<p><span class="pill">Borrador · Envíos desactivados</span></p>
+<dl style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px">
+<div><dt class="muted small">Remitente propuesto</dt><dd style="margin:4px 0;font-weight:650">info@flamencoevents.net</dd></div>
+<div><dt class="muted small">Idioma</dt><dd style="margin:4px 0">Español</dd></div>
+<div><dt class="muted small">Límite diario total (incluye seguimientos)</dt><dd style="margin:4px 0">20 correos</dd></div>
+<div><dt class="muted small">Fecha de inicio</dt><dd style="margin:4px 0">Pendiente</dd></div>
+<div><dt class="muted small">Seguimiento sin respuesta</dt><dd style="margin:4px 0">7 días</dd></div>
+<div><dt class="muted small">Proveedor previsto</dt><dd style="margin:4px 0">Brevo · conexión pendiente de verificar</dd></div>
+</dl>
+<script type="application/json" id="fe-email-campaign-config">{"id":"bodas-exclusivas-es","sector":"Bodas exclusivas","sender":"info@flamencoevents.net","language":"es","dailyLimit":20,"startDate":null,"followupDays":7,"enabled":false,"dryRun":true,"timezone":"Europe/Madrid"}</script>
+<p class="muted">Configuración inicial registrada. No hay motor de envío conectado a esta ficha ni programación activa. No se importarán directorios públicos como destinatarios autorizados.</p>
+<h4>Requisitos antes de activar</h4><ul><li>Verificar remitente y dominio en Brevo.</li><li>Registrar contactos con autorización o excepción legal documentada.</li><li>Aprobar plantilla inicial y seguimiento; incluir baja.</li><li>Validar límite diario, exclusiones, detección de respuestas y prevención de duplicados en el servidor.</li><li>Realizar prueba interna y obtener aprobación expresa para activar.</li></ul>
+<button type="button" disabled>Activar campaña (bloqueado)</button>
+</article>
+<div class="note"><b>En preparación, sin envíos.</b> El registro interno de candidatos, la cualificación y el traspaso automático a la bandeja Comercial siguen en pruebas. Las bases públicas no se han importado a Supabase y no hay campañas activadas.</div>
 </section>
 <section id="plan-marketing" class="fe-mkt-section" aria-labelledby="fe-mkt-plan-title">
 <h2 id="fe-mkt-plan-title">Plan de marketing y tareas</h2><p class="muted">Plan inicial registrado el 13 de noviembre de 2026. Las ocho tareas están aprobadas como trabajo planificado, pero ninguna consta como ejecutada.</p>
