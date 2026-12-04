@@ -8,6 +8,7 @@ const el=id=>document.getElementById(id);
 const monthNames=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const docUrl=x=>{try{const u=new URL(x);return u.protocol==='https:'&&['docs.google.com','drive.google.com','www.canva.com'].includes(u.hostname)?u.href:null}catch{return null}};
 const docLink=(url,label)=>docUrl(url)?'<a href="'+safe(docUrl(url))+'" target="_blank" rel="noopener noreferrer">'+safe(label)+'</a>':'';
+let accountSources=new Map(),lookupEpoch=0;
 let database=null,actor=null,role=null,active='inicio',calMonth=new Date().getMonth(),calYear=new Date().getFullYear(),yearClosed=calYear,closed=[],quotes=[],clientEvents=[],requests=[],selectedClient=null,portalTasks=[],portalPayments=[],portalContracts=[],portalChanges=[],portalMessages=[],portalDocuments=[],attachments=[],artistRoster=[],artistAssignments=[],verifiedArtistFees=[],quoteTerms=[],reviewContacts=[];
 function init(db){database=db;const nav=el('fe-commercial-main-nav'),host=el('fe-commercial-dashboard');if(!db||!nav||!host)return;
 nav.innerHTML='<button data-fe-section="inicio">Inicio · Calendario</button><button data-fe-section="fechas">Fechas cerradas</button><button data-fe-section="presupuesto">Nuevo presupuesto</button><button data-fe-section="contrato">Nuevo contrato</button><button data-fe-section="enviados">Presupuestos enviados</button><button data-fe-section="clientes">Nuestros clientes</button><button data-fe-section="bodas">Bodas.net</button><button data-fe-section="otras">Otras funciones</button>';
@@ -94,8 +95,19 @@ function artistAssignmentsMarkup(ref,quoteNumber){
  '<p class="fe-status"><b>Asignación bloqueada.</b> Se habilita cuando el contrato figure firmado y se vincule a este evento en el portal. En los eventos históricos hay que comprobar y vincular la firma; la presencia en Cuentas no basta.</p>')+
  '<p><a href="./rrhh.html">Abrir catálogo y fichas de RR. HH.</a></p></details>';
 }
-function renderClosed(){let options=[2026,2027].map(y=>'<option value="'+y+'"'+(yearClosed===y?' selected':'')+'>'+y+'</option>').join('');
-let html='<h2>Fechas cerradas</h2><p class="fe-muted">Listado del libro de eventos con acceso a los documentos disponibles. La importación del libro no acredita por sí sola firma o cobro.</p><div class="fe-toolbar"><label>Año <select id="fe-year-closed">'+options+'</select></label><span class="fe-badge">'+allClosedInYear(yearClosed).length+' registros</span></div><div class="fe-list">';
+const sourceSheetIds={2026:324490406,2027:1417413252};
+function accountsSourceUrl(year,source){
+ try{
+  if(!Object.hasOwn(sourceSheetIds,year))return null;
+  const u=new URL(source);
+  const file=u.pathname.match(/^\/spreadsheets\/d\/([\w-]+)(?:\/|$)/)?.[1];
+  if(u.origin!=='https://docs.google.com'||u.username||u.password||!file)return null;
+  return u.origin+'/spreadsheets/d/'+file+'/edit#gid='+sourceSheetIds[year];
+ }catch{return null}
+}
+function clearAccountLinks(){lookupEpoch++;accountSources.clear();el('fe-accounts-source-year')?.remove();}
+function renderClosed(){const book=accountSources.get(yearClosed);let options=[2026,2027].map(y=>'<option value="'+y+'"'+(yearClosed===y?' selected':'')+'>'+y+'</option>').join('');
+let html='<h2>Fechas cerradas</h2><p class="fe-muted">Listado del libro de eventos con acceso a los documentos disponibles. La importación del libro no acredita por sí sola firma o cobro.</p><div class="fe-toolbar"><label>Año <select id="fe-year-closed">'+options+'</select></label><span class="fe-badge">'+allClosedInYear(yearClosed).length+' registros</span>'+(book?'<span id="fe-accounts-source-year">'+docLink(book,'Abrir Cuentas Flamenco Events '+yearClosed)+'</span>':'')+'</div><div class="fe-list">';
 const arr=allClosedInYear(yearClosed);for(const x of arr){const links=[docLink(x.quotation_url,'Presupuesto'),docLink(x.contract_url,'Contrato'),docLink(x.source_link,'Libro original')].filter(Boolean).join(' · ');html+='<article class="fe-card"><h3>'+safe(x.venue||'Lugar sin identificar')+'</h3><p><b>'+dateHuman(x.event_date)+'</b> · '+safe(x.client_label||'Cliente sin indicar')+'</p><p class="fe-muted">N.º '+safe(x.quote_number||'—')+' · '+safe(x.schedule||'Sin horario')+'</p>'+(links?'<p>'+links+'</p>':'<p class="fe-muted">Sin enlaces de documentos en el catálogo actual</p>')+reviewMarkup(x,{},true)+attachmentsMarkup({year:x.year,sourceRow:x.source_row})+artistAssignmentsMarkup({year:x.year,sourceRow:x.source_row},x.quote_number)+(root.FEBilling?.panel()||'')+'</article>'}return html+(arr.length?'':'<p>No hay eventos importados para este año.</p>')+'</div>'}
 function formatRequest(r){
  const date=r.event_date?dateHuman(r.event_date):'Por confirmar',service=String(r.event_description||'').trim(),notes=String(r.request_notes||'').trim();
@@ -250,7 +262,7 @@ if(form.dataset.feEvent){const id=form.dataset.feEvent,ev=clientEvents.find(x=>x
 catch(error){const n=form.querySelector('.fe-artist-feedback')||form.querySelector('.fe-upload-feedback')||el('fe-update-feedback')||el('fe-action-note');if(n)n.textContent='Error al guardar: '+(error.message||'Error de conexión');else alert('No se pudo guardar: '+error.message)}
 finally{button.disabled=false}
 }
-async function load(a,r,contacts=[]){actor=a;role=r;reviewContacts=contacts;if(!database||!a)return;const results=await Promise.all([
+async function load(a,r,contacts=[]){clearAccountLinks();const lookup=lookupEpoch;actor=a;role=r;reviewContacts=contacts;if(!database||!a||!['admin','sales'].includes(r))return;const results=await Promise.all([
 database.from('accounts_event_catalog').select('year,source_row,event_date,venue,client_label,schedule,quote_number,source_link,quotation_url,contract_url,account_values').in('year',[2026,2027]).limit(1000),
 database.from('fe_quote_followups').select('source_key,quote_number,client_label,venue,event_date,commercial_status,sent_at,expires_at,reminder_status,pdf_url,is_test').limit(1000),
 database.from('events').select('id,title,venue,event_date,performance,status,is_test,quotation_url,contract_url,wardrobe,repertoire,schedule_notes,onsite_contact,quote_terms_id,enquiry_id').limit(1000),
@@ -265,8 +277,11 @@ database.from('commercial_event_attachments').select('id,event_id,catalog_year,c
 database.from('fe_artist_roster').select('id,display_name,specialty,category,phone_whatsapp,active').order('display_name').limit(1000),
 database.from('fe_artist_assignments').select('id,artist_id,event_id,catalog_year,catalog_source_row,role_in_event,quote_number,payment_amount_eur,payment_source,payment_status').limit(1000),
 database.from('fe_quote_artist_cost_lines').select('quote_number,artist_id,fee_eur,source_reference').limit(1000),
-database.from('accepted_quote_terms').select('id,quote_number').limit(1000)
-]);const names=['fechas','presupuestos','clientes','solicitudes','tareas cliente','pagos cliente','contratos cliente','cambios cliente','mensajes cliente','documentos cliente','adjuntos comerciales','catálogo de artistas','asignaciones de artistas','costes individuales verificados','referencias de presupuestos'];const errors=[];results.forEach((x,i)=>{if(x.error)errors.push(names[i]+': '+x.error.message)});
+database.from('accepted_quote_terms').select('id,quote_number').limit(1000),
+database.from('accounts_year_catalog').select('year,source_url').in('year',[2026,2027])
+]);if(lookup!==lookupEpoch)return;
+for(const item of results[15].data||[]){const yr=Number(item.year),link=accountsSourceUrl(yr,item.source_url);if(link)accountSources.set(yr,link);}
+const names=['fechas','presupuestos','clientes','solicitudes','tareas cliente','pagos cliente','contratos cliente','cambios cliente','mensajes cliente','documentos cliente','adjuntos comerciales','catálogo de artistas','asignaciones de artistas','costes individuales verificados','referencias de presupuestos','enlaces a las cuentas'];const errors=[];results.forEach((x,i)=>{if(x.error)errors.push(names[i]+': '+x.error.message)});
 closed=results[0].data||[];quotes=results[1].data||[];clientEvents=results[2].data||[];requests=results[3].data||[];portalTasks=results[4].data||[];portalPayments=results[5].data||[];portalContracts=results[6].data||[];portalChanges=results[7].data||[];portalMessages=results[8].data||[];portalDocuments=results[9].data||[];attachments=results[10].data||[];artistRoster=results[11].data||[];artistAssignments=results[12].data||[];verifiedArtistFees=results[13].data||[];quoteTerms=results[14].data||[];
 const info=el('fe-commercial-alert');if(info)info.textContent=errors.length?'No se pudieron consultar algunos datos: '+errors.join(' | '):'';
 render();
@@ -276,5 +291,5 @@ function openLedger(year,sourceRow){
  const form=[...document.querySelectorAll('[data-fe-assign-ledger]')].find(x=>x.dataset.feAssignLedger===year+'-'+sourceRow);
  if(form){const panel=form.closest('details');if(panel)panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'center'});}
 }
-root.FECommercialDashboard={init,load,openLedger};
+root.FECommercialDashboard={init,load,openLedger,clearAccountLinks};
 })(window);
