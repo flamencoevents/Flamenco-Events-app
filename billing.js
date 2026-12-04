@@ -44,7 +44,7 @@
   if(host){host.replaceChildren();host.hidden=true;}
   document.querySelectorAll('[data-invoice-event]').forEach(node=>{node.innerHTML=summary([]);});
  }
- function mount(events,terms,actor){
+ function mount(events,terms,actor,db){
   const host=document.getElementById('facturacion');
   if(!host||!actor)return;
   if(context?.actor!==actor)context={actor,records:new Map()};
@@ -54,6 +54,10 @@
    '<form><label>Factura Dolibarr de prueba <input name="invoice" type="file" accept=".json,application/json" required></label><button type="submit">Importar para revisión</button></form>'+
    '<p role="status"></p><div data-invoice-list>'+summary(session.records.values())+'</div>';
   const form=host.querySelector('form'),status=host.querySelector('[role=status]');
+  const live=document.createElement('section');live.className='panel';live.innerHTML='<h3>Dolibarr · conexión real de solo lectura</h3><p>Diagnóstico privado de clientes, facturas y servicios. No importa ni emite facturas.</p><button type="button">Comprobar conexión</button><p role="status" aria-live="polite"></p><div></div>';host.prepend(live);
+  const check=live.querySelector('button'),message=live.querySelector('[role=status]'),output=live.querySelector('div');
+  check.addEventListener('click',async()=>{if(!db||context!==session)return;check.disabled=true;message.textContent='Comprobando…';output.replaceChildren();try{const {data,error}=await db.functions.invoke('dolibarr-read-check',{body:{}});if(context!==session)return;if(error)throw Error('No se pudo consultar la función privada. Revisa sesión y configuración.');if(!data?.configured){message.textContent='Faltan las variables privadas de Dolibarr en Supabase.';return;}if(data.invalid){message.textContent='Dirección de Dolibarr no válida.';return;}if(!Array.isArray(data.results))throw Error('Respuesta inesperada');message.textContent=data.results.length===3&&data.results.every(x=>x.ok)?'Conexión de lectura verificada.':'Conexión parcial o no verificada.';const list=document.createElement('ul');for(const row of data.results){const li=document.createElement('li');li.textContent=row.label+': '+(row.ok?'Lectura correcta':'Revisar')+' · '+(row.status?'HTTP '+row.status:'Error de red');list.append(li)}output.append(list)}catch(e){if(context===session)message.textContent=e.message}finally{check.disabled=false}});
+
   form.addEventListener('submit',async event=>{
    event.preventDefault();
    const file=form.elements.invoice.files[0];
