@@ -42,12 +42,13 @@ test('Management panels load billing and place their navigation above event cont
 test('Import updates the event panel and clearing discards a pending file read',async()=>{
  let submit;
  const form={addEventListener:(_,fn)=>{submit=fn;},elements:{invoice:{files:[]}},reset(){}};
- const status={},list={},eventPanel={dataset:{invoiceEvent:'test-event'}};
- const host={querySelector:selector=>({'form':form,'[role=status]':status,'[data-invoice-list]':list}[selector]),replaceChildren(){}};
+ const button={addEventListener(){}},status={},list={},eventPanel={dataset:{invoiceEvent:'test-event'}};
+ const host={querySelector:selector=>({'form':form,'[data-invoice-status]':status,'[data-invoice-list]':list,'[data-dolibarr-check]':button}[selector]),replaceChildren(){}};
  const window={};
  const document={getElementById:()=>host,querySelectorAll:()=>[eventPanel]};
  vm.runInNewContext(fs.readFileSync('billing.js','utf8'),{window,Intl,document});
  window.FEBilling.mount(events,terms,'admin-test');
+ assert.match(host.innerHTML,/<h2 id="facturacion-titulo">Facturación<\/h2><section[^>]*><h3 id="dolibarr-titulo">Dolibarr<\/h3>[\s\S]*data-dolibarr-check[\s\S]*data-invoice-list[\s\S]*<\/section>/);
  form.elements.invoice.files=[{size:200,text:async()=>JSON.stringify(invoice)}];
  await submit({preventDefault(){}});
  assert.match(list.innerHTML,/TEST-42/);
@@ -66,4 +67,24 @@ test('Administration puts the menu first and groups calendar and sign-out above 
  const html=fs.readFileSync('admin.html','utf8');
  assert.match(html,/<body><nav id="fe-departments"/);
  assert.match(html,/<div class="fe-admin-actions"><button[^>]*data-fe-calendar-button[^>]*>[^<]*<\/button><button type="button" id="logout">Salir<\/button><\/div><nav aria-label="Áreas de gestión"/);
+});
+
+test('Facturación is only under Administración, which stays selected on its deep link',async()=>{
+ const node=()=>({children:[],classList:{add(){},toggle(){}},attrs:{},setAttribute(k,v){this.attrs[k]=v;},replaceChildren(){this.children=[];},append(x){this.children.push(x);},addEventListener(){}});
+ const source=fs.readFileSync('departments-nav.js','utf8');
+ for(const role of ['admin','sales',null]){
+  const nav=node();
+  const document={getElementById:()=>nav,createElement:node};
+  const location=new URL('https://panel.example/admin.html#facturacion');
+  const db={auth:{getUser:async()=>({data:{user:role?{id:'example'}:null}}),onAuthStateChange(){}},
+   from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{role}})})})})};
+  const window={FE_PORTAL_CONFIG:{url:'https://example.test',anonKey:'example'},supabase:{createClient:()=>db}};
+  vm.runInNewContext(source,{window,document,location,URL,setTimeout});
+  await new Promise(resolve=>setImmediate(resolve));
+  if(!role){assert.equal(nav.hidden,true);continue;}
+  const departments=nav.children[1].children[0].children;
+  assert.deepEqual(departments.map(x=>x.textContent),role==='admin'?['Administración','Marketing','Comercial','RR. HH.']:['Comercial','Marketing','RR. HH.']);
+  if(role==='admin')assert.equal(departments[0].attrs['aria-current'],'page');
+ }
+ assert.match(fs.readFileSync('admin.html','utf8'),/<nav aria-label="Áreas de gestión"[^>]*>[^\n]*<a href="#facturacion">Facturación<\/a>/);
 });

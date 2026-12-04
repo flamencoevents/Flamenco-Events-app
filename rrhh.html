@@ -15,7 +15,7 @@
 <label><input style="width:auto" type="checkbox" name="active" checked> Artista activo para futuras selecciones</label>
 <p class="small muted">Los datos de contacto son internos y no se publican en el portal del cliente.</p><p id="edit-feedback" role="status"></p>
 <div class="actions"><button class="secondary" id="cancel" type="button">Cancelar</button><button id="save" type="submit">Guardar ficha</button></div></form></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script src="./portal-config.js"></script><script src="./departments-nav.js?v=20261114-sticky-public"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script src="./portal-config.js"></script><script src="./departments-nav.js?v=20261204-admin-billing"></script>
 <script>
 'use strict';const cats=['Guitarristas','Cantaores/as','Bailaoras','Percusionistas','Instrumentistas'];let records=[],category='Guitarristas',editing=null,db=null,actor=null;const $=id=>document.getElementById(id);const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function paint(){const tally=records.filter(x=>x.active).length;$('count').textContent='('+tally+' activos)';$('categories').innerHTML=cats.map(x=>'<button type="button" data-category="'+esc(x)+'" aria-pressed="'+String(category===x)+'">'+esc(x)+'<span>'+records.filter(a=>a.category===x&&a.active).length+' activos</span></button>').join('');
