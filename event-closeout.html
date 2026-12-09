@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cierre de eventos · Gestión Flamenco Events</title><link rel="stylesheet" href="./event-closeout.css"></head>
-<body><main><p class="brand">GESTIÓN · FLAMENCO EVENTS</p><header><h1>Cierre de eventos</h1><p class="banner">Modo prueba. Datos ficticios. Nada se guarda ni se envía.</p></header>
+<body><main><p class="brand">GESTIÓN · FLAMENCO EVENTS</p><header><h1>Cierre de eventos</h1><p class="banner" id="mode-note">Consulta interna de solo lectura. No se envían avisos ni se modifican registros.</p></header>
 <p id="gate" role="status">Comprobando acceso…</p>
-<section id="trial" hidden><nav id="views" aria-label="Áreas"></nav>
+<nav id="mode" aria-label="Modo de datos" hidden><button type="button" id="real-mode" aria-pressed="true">Registros existentes</button><button type="button" id="trial-mode" aria-pressed="false">Pruebas ficticias</button></nav><section id="real" hidden><nav id="real-views" aria-label="Áreas"></nav><div class="filters"><label for="real-year">Año</label><select id="real-year"></select><label for="real-event">Evento</label><select id="real-event" disabled></select><button id="real-refresh" type="button">Actualizar</button></div><p id="real-status" role="status"></p><section id="real-card" aria-live="polite"></section></section><section id="trial" hidden><nav id="views" aria-label="Áreas"></nav>
 <div class="filters"><label for="event">Evento de prueba</label><select id="event"></select><button id="reset" type="button">Restablecer ejemplo</button></div>
 <p id="notice" role="status"></p><section id="card" aria-live="polite"></section></section>
 <a href="./portal.html">Volver a Acceso a clientes</a></main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script src="./portal-config.js"></script><script src="./event-closeout-model.js"></script><script src="./event-closeout.js"></script></body></html>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script src="./portal-config.js"></script><script src="./event-closeout-model.js"></script><script src="./event-closeout-data.js?v=20261209"></script><script src="./event-closeout.js?v=20261209-real"></script></body></html>

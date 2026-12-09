@@ -67,11 +67,106 @@ function render(focus){
  }
  if(focus==='tab')selectedButton?.focus();
 }
+
+let mode='real', realEpoch=0, items=[];
+const source=window.FEEventData;
+function clearReal(){
+ ++realEpoch;items=[];$('real-card').replaceChildren();$('real-event').replaceChildren();$('real-event').disabled=true;$('real-status').textContent='';
+}
+function modeView(next){
+ mode=next;clearReal();
+ $('real-mode').setAttribute('aria-pressed',String(mode==='real'));
+ $('trial-mode').setAttribute('aria-pressed',String(mode==='trial'));
+ $('real').hidden=mode!=='real';$('trial').hidden=mode!=='trial';
+ $('mode-note').textContent=mode==='real'?'Consulta interna de solo lectura. No se envían avisos ni se modifican registros.':'Modo prueba. Datos ficticios. Nada se guarda ni se envía.';
+ if(mode==='real'){realNav();void readList();}
+ else render();
+}
+function realNav(){
+ const host=$('real-views');host.replaceChildren();
+ for(const [k,name] of Object.entries(titles)){
+  if(k==='admin'&&role!=='admin')continue;
+  const b=action(name,()=>{area=k;realNav();$('real-views').querySelector('[aria-pressed=true]')?.focus();void readCard();});
+  b.setAttribute('aria-pressed',String(area===k));host.append(b);
+ }
+}
+function selectLabel(e){
+ const name=e.title||e.venue||'Evento sin nombre';
+ const origin=e.origin==='catalog'?'Cuentas':'Portal';
+ const ref=e.quote_number?' · '+e.quote_number:'';
+ return (e.event_date?when(e.event_date)+' · ':'')+name+ref+' · '+origin;
+}
+async function readList(){
+ if(!role||mode!=='real')return;
+ const prev=$('real-event').value;clearReal();
+ const ticket=realEpoch, who=role;
+ $('real-status').textContent='Consultando el año seleccionado…';
+ try{
+  const loaded=await source.list(db,who,Number($('real-year').value));
+  if(ticket!==realEpoch||role!==who||mode!=='real')return;
+  items=loaded;
+  for(const e of items){const opt=node('option',selectLabel(e));opt.value=e.key;$('real-event').append(opt);}
+  if(items.some(e=>e.key===prev))$('real-event').value=prev;
+  $('real-event').disabled=!items.length;
+  if(!items.length){$('real-status').textContent='No hay registros en estas fuentes para este año.';return;}
+  await readCard();
+ }catch{if(ticket===realEpoch)$('real-status').textContent='No se pudo consultar el listado. Pulsa Actualizar para reintentar.';}
+}
+const contractLabels={signed:'Firmado',sent:'Enviado',draft:'Borrador',ready:'Preparado'};
+const payLabels={received:'Cobro registrado',pending:'Pendiente'};
+const eventLabels={accepted:'Aceptado',confirmed:'Confirmado',completed:'Realizado',contract_pending:'Contrato pendiente',cancelled:'Cancelado',draft:'Borrador',pending:'Pendiente',provisional:'Provisional'};
+function known(x,chart){return !x?'Sin verificar':chart[x]??'Revisar estado';}
+function drawReal(e,v){
+ const host=$('real-card');host.replaceChildren();const p=panel(e.title||e.venue||'Ficha de evento');
+ const sourceLabel=e.origin==='catalog'?'Catálogo de Cuentas':'Evento del portal';
+ const contract=v.contract?known(v.contract,contractLabels):v.hasDocument?'Documento enlazado; firma sin verificar':'Firma sin verificar';
+ const lines=[['Fuente',sourceLabel],['Fecha',v.date?when(v.date):'Sin fecha'],['Referencia',v.quote?String(v.quote)+(v.version?' · v'+v.version:''):'Sin referencia'],['Contrato',contract]];
+ if(e.origin==='portal')lines.push(['Estado del evento',known(v.status,eventLabels)]);
+ if(area==='admin'&&v.contracted!==null&&Number.isFinite(Number(v.contracted)))lines.push(['Importe en presupuesto aceptado',euro(Number(v.contracted)*100)]);
+ facts(p,lines);
+ if(e.origin==='catalog')p.append(node('p','El registro de Cuentas no equivale a reserva cobrada ni a contrato firmado.'));
+ if(area==='rrhh'){
+  facts(p,[['Lugar',v.venue||'Sin lugar'],['Horario registrado',v.schedule||'Sin verificar'],['Servicio',v.performance||'Sin detallar']]);
+  p.append(node('p','Directorio: '+v.activeRosterCount+' colaboradores activos.'));
+  if(!v.crew.length)p.append(node('p','No hay asignaciones vinculadas a esta ficha.'));
+  else {const ul=node('ul');for(const line of v.crew)ul.append(node('li',line.name+' · '+(line.slot||'Función sin indicar')));p.append(ul);}
+ }else{
+  p.append(node('h3','Estado de cobros'));
+  if(!v.payments.length)p.append(node('p','No hay vencimientos vinculados en el portal. No se puede verificar el cobro desde esta ficha.'));
+  else{const ul=node('ul');for(const x of v.payments){
+   const label=[x.label||'Vencimiento',known(x.status,payLabels),x.due_on?when(x.due_on):null];
+   if(area==='admin'&&x.amount_eur!==null&&Number.isFinite(Number(x.amount_eur)))label.push(euro(Number(x.amount_eur)*100));
+   ul.append(node('li',label.filter(Boolean).join(' · ')));
+  }p.append(ul);}
+  if(area==='admin')p.append(node('p','Conciliación ING y margen real: aún no conectados.'));
+ }
+ host.append(p);
+}
+async function readCard(){
+ const e=items.find(x=>x.key===$('real-event').value);if(!role||mode!=='real'||!e)return;
+ const ticket=++realEpoch, who=role, view=area;
+ $('real-card').replaceChildren();$('real-status').textContent='Cargando ficha…';
+ try{
+  const v=await source.readDetails(db,who,view,e);
+  if(ticket!==realEpoch||role!==who||mode!=='real')return;
+  if(!v)throw Error('Ficha no disponible.');
+  drawReal(e,v);
+  const c=items.filter(x=>x.origin==='catalog').length;
+  $('real-status').textContent=c+' registros de Cuentas y '+(items.length-c)+' eventos del portal.';
+ }catch{if(ticket===realEpoch)$('real-status').textContent='No se pudo consultar la ficha seleccionada.';}
+}
+$('real-mode').addEventListener('click',()=>{if(role)modeView('real');});
+$('trial-mode').addEventListener('click',()=>{if(role)modeView('trial');});
+$('real-year').addEventListener('change',readList);
+$('real-event').addEventListener('change',readCard);
+$('real-refresh').addEventListener('click',readList);
+
 function launch(r){
  role=r;state=M.fixtures();area=Object.hasOwn(titles,areaIn)&&!(areaIn==='admin'&&r!=='admin')?areaIn:r==='admin'?'admin':'sales';
  const sel=$('event');sel.replaceChildren();
  for(const event of state.events){const o=node('option',event.brand+' · '+event.title);o.value=event.id;sel.append(o)}
- $('gate').hidden=true;$('trial').hidden=false;render();
+ const y=$('real-year');if(!y.options.length){const year=new Date().getFullYear();for(const n of [...new Set([2025,2026,2027,year,year+1])].sort((a,b)=>a-b)){const o=node('option',String(n));o.value=String(n);y.append(o);}y.value=String(Math.max(2027,year));}
+ $('gate').hidden=true;$('mode').hidden=false;modeView('real');
 }
 $('event').addEventListener('change',()=>say(''));
 $('reset').addEventListener('click',()=>{state=M.fixtures();say('Datos de prueba restablecidos.');});
@@ -79,7 +174,7 @@ const cfg=window.FE_PORTAL_CONFIG;
 if(!cfg?.url||!cfg?.anonKey||!window.supabase){$('gate').textContent='Acceso no disponible. Usa Acceso a clientes.';return;}
 const db=window.supabase.createClient(cfg.url,cfg.anonKey);
 async function auth(){
- const ticket=++epoch;role=null;state=M.fixtures();$('trial').hidden=true;$('card').replaceChildren();$('notice').textContent='';$('gate').hidden=false;$('gate').textContent='Comprobando acceso…';
+ const ticket=++epoch;role=null;state=M.fixtures();clearReal();$('mode').hidden=true;$('real').hidden=true;$('trial').hidden=true;$('card').replaceChildren();$('notice').textContent='';$('gate').hidden=false;$('gate').textContent='Comprobando acceso…';
  try{
   const a=await db.auth.getUser();if(ticket!==epoch)return;
   if(a.error||!a.data?.user){$('gate').textContent='Inicia sesión con un perfil del equipo desde Acceso a clientes.';return;}
