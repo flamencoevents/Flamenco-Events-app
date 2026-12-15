@@ -26,7 +26,7 @@ test('quote shows three service/option slots, 14 labels, and separate logistics 
  assert.equal((html.match(/name="transport"/g)||[]).length,1);
  assert.equal((html.match(/name="commission"/g)||[]).length,1);
  assert.doesNotMatch(html,/Número de presupuesto anterior/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-kilometraje/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-desglose/);
  assert.doesNotMatch(html,/car_rate_|car_fuel_|name="quote_fuel"|Geoportal/);
  assert.match(html,/0,16 €\/km/);
 });
@@ -164,7 +164,7 @@ test('authenticated price references stay separate from the final total',()=>{
  const opt=form({quote_wizard:'1',quote_mode:'alternatives',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',quote_amount_0:'1250',quote_amount_1:'800',quote_fiscal_mode:'individual_reservation'});
  const o=api.quoteSummary(opt);assert.match(o,/740,35/);assert.match(o,/510,22/);assert.doesNotMatch(o,/1250,57/);
  const combined=form({quote_wizard:'1',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',price:'1560,25',quote_fiscal_mode:'individual_reservation'});
- const c=api.quoteSummary(combined);assert.match(c,/Subtotal de catálogo[\s\S]*1250,57/);assert.match(c,/Precio final conjunto[\s\S]*1560,25/);
+ const c=api.quoteSummary(combined);assert.match(c,/Subtotal conocido antes de ajustes e impuestos[\s\S]*1250,57/);assert.match(c,/Precio final conjunto[\s\S]*1560,25/);
 });
 test('retry of the same draft confirms exactly one matching row for its owner',async()=>{
  const record={id:'fixture',kind:'presupuesto',client_name:'Prueba',venue:'Ensayo',event_date:'2027-01-02',event_description:'Dúo',request_notes:'Detalle',created_by:'verified-fixture'};
@@ -197,4 +197,53 @@ test('kilometraje distingue 0 km de pendiente y redondea una vez por vehículo',
  assert.equal(api.quoteSpecRecord(saved({...data,car_km_1:''})).plan.cars[1].mileageCents,null);
  for(const km of ['-2','3.111','9999.01','10 000','1e3'])assert.throws(()=>saved({...data,car_km_1:km}),/kilómetros/);
  assert.equal(api.quoteCostPreview({plan:{cars:[{fuelCents:4321}]}}).knownCents,4321);
+});
+
+test('itemized summary reconciles each alternative or the single confirmed total without double-counting',()=>{
+ api.setRates('fictional-admin',[['3.2',146280],['2.1',89700]]);
+ const common={quote_wizard:'1',catalog_service:'Cuadro de baile Suite Flamenca II',transport:'Coche',car_count:'1',car_origin_0:'Belicena, Granada',car_km_0:'370',quote_tolls:'4,20',quote_extras:'15',quote_vat:'review',quote_fiscal_mode:'individual_reservation'};
+ const text=api.quoteSummary(form({...common,price:'1600'}));
+ assert.match(text,/1462,80/);
+ assert.match(text,/Kilometraje · vehículo 1<\/dt><dd>118,40/);
+ assert.match(text,/Peajes<\/dt><dd>4,20/);
+ assert.match(text,/Extras<\/dt><dd>15,00/);
+ assert.match(text,/Subtotal conocido antes de ajustes e impuestos<\/dt><dd>1600,40/);
+ assert.match(text,/Diferencia entre el subtotal y el importe indicado<\/dt><dd>-0,40/);
+ assert.match(text,/Precio final conjunto<\/dt><dd>1600,00/);
+ const blank=api.quoteSummary(form(common));
+ assert.match(blank,/Precio final conjunto<\/dt><dd>Por calcular/);
+ assert.doesNotMatch(blank,/Diferencia entre el subtotal/);
+ const opts=api.quoteSummary(form({...common,quote_mode:'alternatives',catalog_second:'Dúo Son del Alma',quote_amount_0:'1700',quote_amount_1:'1040'}));
+ assert.equal((opts.match(/Kilometraje · vehículo 1/g)||[]).length,2);
+ assert.match(opts,/Precio final opción 1<\/dt><dd>1700,00/);
+ assert.match(opts,/Precio final opción 2<\/dt><dd>1040,00/);
+ assert.doesNotMatch(opts,/2740,00|Precio final conjunto/);
+});
+
+test('wedding commission is 10% of known catalogue plus expenses and remains pending when expenses are missing',()=>{
+ api.setRates('fictional-admin',[['3.2',146280]]);
+ const source={quote_wizard:'1',catalog_service:'Cuadro de baile Suite Flamenca II',transport:'Coche',car_count:'1',car_origin_0:'Belicena, Granada',car_km_0:'370',commission:'Sí · 10%',quote_fiscal_mode:'individual_reservation'};
+ const out=api.quoteSummary(form(source));
+ assert.match(out,/Comisión wedding \(10 %\)<\/dt><dd>158,12/);
+ assert.match(out,/Subtotal conocido antes de ajustes e impuestos<\/dt><dd>1739,32/);
+ const missing=api.quoteSummary(form({...source,car_km_0:''}));
+ assert.match(missing,/Comisión wedding \(10 %\)<\/dt><dd>Por calcular/);
+});
+
+test('VAT estimate distinguishes the three fiscal modes, with review and unresolved expenses safeguards',()=>{
+ api.setRates('fictional-admin',[['3.2',100000]]);
+ const base={quote_wizard:'1',catalog_service:'Cuadro de baile Suite Flamenca II'};
+ const cash=api.quoteSummary(form({...base,quote_fiscal_mode:'individual_full_invoice'}));
+ assert.match(cash,/IVA \(21 % orientativo\)<\/dt><dd>210,00/);
+ assert.match(cash,/Total orientativo según modalidad<\/dt><dd>1210,00/);
+ const reservation=api.quoteSummary(form({...base,quote_fiscal_mode:'individual_reservation'}));
+ assert.match(reservation,/IVA de la reserva \(21 % orientativo\)<\/dt><dd>54,93/);
+ assert.match(reservation,/IVA del resto del servicio<\/dt><dd>Pendiente de revisión/);
+ const business=api.quoteSummary(form({...base,quote_fiscal_mode:'business_full_invoice'}));
+ assert.match(business,/IVA \(21 % orientativo\)<\/dt><dd>247,06/);
+ assert.match(business,/Retención IRPF orientativa \(15 %, si procede\)<\/dt><dd>-176,47/);
+ assert.match(business,/Datos del evento[\s\S]*Datos económicos/);
+ const review=api.quoteSummary(form({...base,quote_fiscal_mode:'business_full_invoice',quote_vat:'review'}));
+ assert.doesNotMatch(review,/247,06/);
+ assert.match(review,/IVA<\/dt><dd>Pendiente de cálculo o revisión/);
 });
