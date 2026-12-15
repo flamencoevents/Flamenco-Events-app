@@ -9,3 +9,11 @@ El formulario guarda en la misma tabla `commercial_document_requests`. Para nuev
 - El modo compatible de uno o dos servicios conserva el mensaje histórico, que omite la línea JSON. No se altera el envío existente ni se añade un envío durante el guardado.
 
 Pruebas: `node --test tests/commercial-service-dropdown.test.cjs`.
+
+## Asistente por pasos
+
+- El asistente escribe la misma especificación con `plan`: modalidad de transporte, orígenes y datos por coche, aeropuertos y fechas de ida/vuelta, viajeros, alojamiento y recuentos orientativos de artistas por línea. Estos borradores no se reenvían al sistema anterior, incluso si solo contienen un servicio.
+- Para un paquete, la suma de las formaciones es orientativa y se debe deduplicar antes del contrato. Para opciones, calcular por separado. El menú contractual debe usar la formación real confirmada y, en alternativas, solo la opción elegida.
+- El combustible es una estimación por vehículo: ida y vuelta a partir de km de ida, L/100 km y €/L. Se permite dejar incompletos los datos no confirmados, sin convertirlos en coste cero. El formulario no obtiene rutas o precios de combustible automáticamente. Enlaza Google Maps para consultar km y el [Geoportal oficial](https://geoportalgasolineras.es/geoportal-instalaciones/) para comparar combustible.
+- Los aeropuertos se identifican con códigos IATA de la [red de Aena](https://www.aena.es/es/pasajeros/nuestros-aeropuertos.html). El botón para el agente prepara una consulta sin datos de contacto ni del cliente. El importe de vuelo es el total de ida y vuelta para todos los viajeros de la segunda opción comparable más barata, comprobada externamente. No se inventa una tarifa si no hay resultados. No se reserva ni consulta automáticamente desde el portal.
+- Dejar el precio final de una opción sin calcular no impide guardar el borrador. Impide considerarlo listo para emitir hasta revisar todas las opciones.
