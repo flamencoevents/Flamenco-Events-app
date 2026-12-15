@@ -112,3 +112,17 @@ test('step seven shows known expenses separately from the independently quoted o
  assert.match(api.quoteSummary(single),/Precio final conjunto[\s\S]*900,00/);
  assert.doesNotMatch(api.quoteSummary(single),/925,00/);
 });
+test('diet allowances belong to page 4; extras and tax appear only on page 6',()=>{
+ const html=api.renderRequest('presupuesto');
+ const screen=n=>html.match(new RegExp('data-quote-step="'+(n-1)+'"[\\s\\S]*?<\\/section>'))[0];
+ assert.match(screen(4),/Alojamiento y dietas/);
+ assert.match(screen(4),/name="quote_meal_count"/);
+ assert.match(screen(4),/name="quote_meals"/);
+ assert.doesNotMatch(screen(4),/name="quote_extras"|name="quote_vat"/);
+ assert.match(screen(5),/name="client_type"/);
+ assert.match(screen(5),/name="price"/);
+ assert.match(screen(6),/name="quote_extras"/);
+ assert.match(screen(6),/name="quote_vat"/);
+ assert.match(screen(7),/data-wiz-recap/);
+ assert.match(html,/<button type="submit" hidden>Confirmar<\/button>/);
+});
