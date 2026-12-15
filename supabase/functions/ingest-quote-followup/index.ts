@@ -11,9 +11,17 @@ function validate(p:any){
  if(typeof p.client_label!=='string'||p.client_label.length>150||typeof p.venue!=='string'||p.venue.length>200||/[\x00-\x1f]/.test(p.client_label+p.venue))throw Error('Invalid labels');
  if(p.event_date!==null&&(typeof p.event_date!=='string'||!/^\d{4}-\d\d-\d\d$/.test(p.event_date)||!Number.isFinite(Date.parse(p.event_date+'T12:00:00Z'))))throw Error('Invalid event date');
  if(typeof p.pdf_url!=='string'||!/^https:\/\/drive\.google\.com\/file\/d\/[\w-]+\/view(?:\?[^#]*)?$/.test(p.pdf_url))throw Error('Invalid PDF');
- const alerts=['PENDIENTE','ENVIANDO','ENVIADO_A_AZAHARA','REVISAR_FECHA','REVISAR_ENVIO','EVENTO_PASADO'];
+ const alerts=['PENDIENTE','ENVIANDO','ENVIADO_A_AZAHARA','REVISAR_FECHA','REVISAR_ENVIO','EVENTO_PASADO','NO_PROGRAMADO'];
  if(!alerts.includes(p.reminder_status)||typeof p.is_test!=='boolean')throw Error('Invalid reminder');
- return {source_key:p.source_key,quote_number:p.quote_number,revision:p.revision,brand:'FLAMENCO_EVENTS',commercial_status:p.commercial_status,sent_at:p.sent_at,expires_at:p.expires_at,contract_requested_at:p.contract_requested_at||null,client_label:p.client_label,venue:p.venue,event_date:p.event_date||null,pdf_url:p.pdf_url,reminder_status:p.reminder_status,is_test:p.is_test,reminded_at:p.reminded_at||null,synced_at:new Date().toISOString()};
+ const t=p.issued_terms;
+ if(t!==undefined){
+  if(!t||!Number.isFinite(t.total_payable_eur)||!Number.isFinite(t.deposit_payable_eur)||t.deposit_payable_eur<0||t.deposit_payable_eur>t.total_payable_eur||
+   !['no_vat_quote','individual_full_invoice','individual_reservation','business_full_invoice'].includes(t.billing_mode)||
+   !['service','description','conditions'].every(k=>typeof t[k]==='string'&&t[k].length<=2000)||!t.tax_details||
+   !['habitual','efectivo100'].includes(t.tax_details.payment_method)||
+   !['base_eur','invoiced_base_eur','vat_eur','withholding_eur','rounding_eur'].every(k=>Number.isFinite(t.tax_details[k])))throw Error('Invalid issued terms');
+ }
+ return {...(t===undefined?{}:{issued_terms:t}),source_key:p.source_key,quote_number:p.quote_number,revision:p.revision,brand:'FLAMENCO_EVENTS',commercial_status:p.commercial_status,sent_at:p.sent_at,expires_at:p.expires_at,contract_requested_at:p.contract_requested_at||null,client_label:p.client_label,venue:p.venue,event_date:p.event_date||null,pdf_url:p.pdf_url,reminder_status:p.reminder_status,is_test:p.is_test,reminded_at:p.reminded_at||null,synced_at:new Date().toISOString()};
 }
 Deno.serve(async (req:Request)=>{
  try{

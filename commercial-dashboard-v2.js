@@ -29,6 +29,7 @@ host.addEventListener('submit',prepareReviewRequest);
 host.addEventListener('change',editQuoteDecision);
 host.addEventListener('submit',editQuoteDecision);
 host.addEventListener('submit',prepareExistingQuotePdf);
+host.addEventListener('click',directQuoteAction);
 host.addEventListener('submit',onSubmit);
 show('inicio');
 }
@@ -128,6 +129,45 @@ function formatRequest(r){
  return ['SOLICITUD DE CONTRATO · Flamenco Events','Cliente: '+r.client_name,'Lugar: '+r.venue,'Fecha: '+date,'Servicio: '+service,notes,'Referencia solicitud web: '+r.id,'Revisar presupuesto aceptado y condiciones antes de emitir contrato.'].filter(Boolean).join('\n');
 }
 function shareWhatsappUrl(r){return 'https://wa.me/?text='+encodeURIComponent(formatRequest(r))}
+async function directQuoteAction(event){
+ const button=event.target.closest('[data-direct-quote]');
+ if(!button||button.disabled||!actor||!['admin','sales'].includes(role))return;
+ const card=button.closest('article'),out=card.querySelector('[role=status]'),epoch=lookupEpoch;
+ const current=()=>epoch===lookupEpoch&&card.isConnected;
+ button.disabled=true;
+ try{
+  const body={operation:button.dataset.ticket?'commercial_create':'commercial_preview',document_id:button.dataset.directQuote,ticket:button.dataset.ticket};
+  const result=await database.functions.invoke('quote-bridge',{body});
+  if(result.error)throw result.error;
+  if(!current())return;
+  const data=result.data;
+  if(data.state==='preview'){
+   out.textContent=[data.client,data.date,data.venue,data.service,data.description,data.terms,'Total: '+data.total+' EUR'].join(' · ');
+   button.dataset.ticket=data.ticket;button.textContent='Confirmar y generar PDF';return;
+  }
+  if(data.state!=='registered')throw Error('Referencia sin confirmar');
+  delete button.dataset.ticket;
+  const pdf=await database.functions.invoke('quote-bridge',{body:{operation:'commercial_pdf',source_sheet:'FE_Cola',source_key:data.source_key,quote_number:data.quote_number,version:data.version}});
+  if(pdf.error)throw pdf.error;
+  if(!current())return;
+  if(pdf.data?.source_key!==data.source_key)throw Error('Revisión distinta de la registrada');
+  button.textContent='Comprobar PDF';
+  out.textContent='Presupuesto '+data.source_key+' registrado. ';
+  if(pdf.data.state==='pending'){out.append('Canva está preparando el PDF.');return;}
+  if(pdf.data.state!=='ready'||typeof pdf.data.file_id!=='string'||!/^[A-Za-z0-9_-]{1,160}$/.test(pdf.data.file_id))throw Error('Referencia de descarga no válida');
+  const a=document.createElement('a');a.textContent='Descargar PDF';a.href='https://drive.google.com/uc?export=download&id='+pdf.data.file_id;a.target='_blank';a.rel='noopener noreferrer';out.append(a);
+  const synced=await database.from('fe_quote_followups').select(followupColumns).eq('source_key',data.source_key).maybeSingle();
+  if(current()&&synced.data)quotes=[synced.data,...quotes.filter(q=>q.source_key!==data.source_key)];
+ }catch(error){
+  if(current()){delete button.dataset.ticket;button.textContent='Revisar solicitud';let message=error.message;
+   try{message=(await error.context.json()).error||message;}catch{}
+   if(current())out.textContent=message||'No se ha podido comprobar la operación.';}
+ }finally{button.disabled=false;}
+}
+const followupColumns='source_key,quote_number,revision,client_label,venue,event_date,commercial_status,sent_at,expires_at,reminder_status,pdf_url,is_test,commercial_quote_decisions(decision,version,client_name,client_document,client_address,snapshot)';
+function directQuoteCard(r){
+ return '<article class="fe-card"><h3>'+safe(r.client_name)+'</h3><p>'+safe(r.venue)+' · '+dateHuman(r.event_date)+'</p><button type="button" data-direct-quote="'+safe(r.id)+'">Revisar presupuesto</button><p role="status"></p></article>';
+}
 function pdfForm(){
  return '<form data-existing-pdf class="fe-card"><h3>PDF de un presupuesto registrado</h3><label>Número de presupuesto<input name="quote_number" required maxlength="11"></label><label>Revisión<input name="version" type="number" min="1" max="99" required></label><button>Preparar PDF</button><p role="status"></p></form>';
 }
@@ -160,23 +200,26 @@ async function prepareExistingQuotePdf(event){
  }catch(error){output.textContent='No se pudo preparar la revisión. '+(error.message||'Comprueba la conexión.');}
  finally{button.disabled=false;}
 }
-function renderRequest(kind){return '<h2>Nuevo '+(kind==='presupuesto'?'presupuesto':'contrato')+'</h2><div class="fe-status"><b>Continúa la solicitud en WhatsApp.</b> Guarda aquí los datos y abre WhatsApp desde la ficha. Selecciona el grupo «PRESUPUESTOS SOLICITADOS AUTOM.» y envía el mensaje. El sistema existente interpreta /presupuesto, pide aclaraciones y espera /confirmar antes de generar Canva. La web no envía mensajes por sí sola. Las solicitudes de contrato siguen requiriendo revisión comercial: el bot no tiene una orden /contrato confirmada.</div><form class="fe-card" data-fe-request="'+kind+'"><label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Establecimiento o localidad"></label><label>Fecha del evento<input type="date" name="event_date"></label><label>Servicio, artistas, pases y duración<textarea name="event_description" required maxlength="5000" placeholder="Formación exacta; si son varios servicios, importes separados o total único."></textarea></label><div class="fe-fields"><label>Número de servicios<input name="service_count" type="number" min="1" max="12" value="1" required></label><label>Presentación de precios<select name="pricing_style"><option>Un único total</option><option>Separados por servicio</option><option>Por determinar</option></select></label><label>Tipo de cliente<select name="client_type"><option>Particular</option><option>Empresa</option></select></label><label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label>Transporte<select name="transport"><option>Coche</option><option>Avión</option><option>Por determinar</option></select></label><label>Importe acordado o referencia<input name="price" placeholder="Por calcular"></label><label>Número de presupuesto anterior (contratos)<input name="quote_number" placeholder="Si ya existe"></label></div><label>Desplazamientos, noches, dietas, extras, IVA / IRPF y condiciones<textarea name="request_notes" maxlength="3000" placeholder="Km, coches, gasolina, avión, hotel, dietas, peajes, comisión, detalles de factura..."></textarea></label><button type="submit">Guardar y preparar WhatsApp</button></form><h3>Solicitudes registradas</h3><p id="fe-action-note" role="status"></p><div class="fe-list">'+requests.filter(x=>x.kind===kind).map(r=>'<article class="fe-card"><h3>'+safe(r.client_name)+'</h3><p>'+safe(r.venue)+' · '+dateHuman(r.event_date)+'</p><span class="fe-badge">'+safe(r.status)+'</span><p class="fe-muted">Registrada: '+new Date(r.created_at).toLocaleDateString('es-ES')+'</p><div class="fe-details"><a href="'+safe(shareWhatsappUrl(r))+'" target="_blank" rel="noopener noreferrer">Abrir WhatsApp con la solicitud</a><button type="button" class="fe-alt" data-fe-copy="'+safe(r.id)+'">Copiar texto</button></div><p class="fe-muted">Selecciona el grupo y pulsa Enviar. El enlace no confirma la entrega. '+(kind==='contrato'?'La solicitud de contrato no genera automáticamente el PDF.':'El bot te pedirá confirmar el presupuesto antes de generar Canva.')+'</p></article>').join('')+'</div>'}
+function renderRequest(kind){const quote=kind==='presupuesto';const instructions=quote
+?'<b>Prepara el presupuesto desde el panel.</b> Completa los datos, guarda y revisa el cálculo antes de generar el PDF. No se envía ningún mensaje automáticamente.'
+:'<b>Continúa la solicitud en WhatsApp.</b> Guarda aquí los datos y abre WhatsApp desde la ficha. Selecciona el grupo «PRESUPUESTOS SOLICITADOS AUTOM.» y envía el mensaje. La solicitud de contrato requiere revisión comercial y no genera automáticamente el PDF.';
+return '<h2>Nuevo '+(quote?'presupuesto':'contrato')+'</h2><div class="fe-status">'+instructions+'</div><form class="fe-card" data-fe-request="'+kind+'"><label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Establecimiento o localidad"></label><label>Fecha del evento<input type="date" name="event_date"></label><label>Servicio, artistas, pases y duración<textarea name="event_description" required maxlength="5000" placeholder="Formación exacta; si son varios servicios, importes separados o total único."></textarea></label><div class="fe-fields"><label>Número de servicios<input name="service_count" type="number" min="1" max="12" value="1" required></label><label>Presentación de precios<select name="pricing_style"><option>Un único total</option><option>Separados por servicio</option><option>Por determinar</option></select></label><label>Tipo de cliente<select name="client_type"><option>Particular</option><option>Empresa</option></select></label><label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label>Transporte<select name="transport"><option>Coche</option><option>Avión</option><option>Por determinar</option></select></label><label>Importe acordado o referencia<input name="price" placeholder="Por calcular"></label><label>Número de presupuesto anterior (contratos)<input name="quote_number" placeholder="Si ya existe"></label></div><label>Desplazamientos, noches, dietas, extras, IVA / IRPF y condiciones<textarea name="request_notes" maxlength="3000" placeholder="Km, coches, gasolina, avión, hotel, dietas, peajes, comisión, detalles de factura..."></textarea></label>'+(quote?'<button type="submit" value="direct">Guardar y pasar a revisión</button><details class="fe-muted"><summary>Otra opción: WhatsApp</summary><p>Usa esta opción solo si quieres continuar con el procedimiento anterior.</p><button type="submit" value="whatsapp">Guardar para continuar en WhatsApp</button></details>':'<button type="submit" value="whatsapp">Guardar y preparar WhatsApp</button>')+'</form><h3>Solicitudes registradas</h3><p id="fe-action-note" role="status"></p><div class="fe-list">'+requests.filter(x=>x.kind===kind).map(r=>r.direct_pdf?directQuoteCard(r):'<article class="fe-card"><h3>'+safe(r.client_name)+'</h3><p>'+safe(r.venue)+' · '+dateHuman(r.event_date)+'</p><span class="fe-badge">'+safe(r.status)+'</span><p class="fe-muted">Registrada: '+new Date(r.created_at).toLocaleDateString('es-ES')+'</p><div class="fe-details"><a href="'+safe(shareWhatsappUrl(r))+'" target="_blank" rel="noopener noreferrer">Abrir WhatsApp con la solicitud</a><button type="button" class="fe-alt" data-fe-copy="'+safe(r.id)+'">Copiar texto</button></div><p class="fe-muted">Selecciona el grupo y pulsa Enviar. El enlace no confirma la entrega. '+(kind==='contrato'?'La solicitud de contrato no genera automáticamente el PDF.':'El bot te pedirá confirmar el presupuesto antes de generar Canva.')+'</p></article>').join('')+'</div>'}
 function quoteDraft(key, decision){
  const snapshot=decision.snapshot;
- const fields=[['Fecha',snapshot.event_date],['Lugar',snapshot.venue],['Modalidad',snapshot.billing_mode],
+ const fields=[['Fecha',snapshot.event_date],['Lugar',snapshot.venue],['Modalidad',snapshot.billing_mode],['Servicio',snapshot.service],['Descripción',snapshot.description],['Condiciones',snapshot.conditions],
    ['Total EUR',snapshot.total_payable_eur],['Señal EUR',snapshot.deposit_payable_eur],
    ['Detalle fiscal',snapshot.tax_details && JSON.stringify(snapshot.tax_details)]];
  return '<form data-quote-draft="'+safe(key)+'"><h4>Borrador de contrato · '+safe(snapshot.quote_number)+' v'+safe(snapshot.revision)+'</h4>'+
    fields.map(([label,value])=>'<p>'+label+': '+safe(value??'Pendiente de verificar')+'</p>').join('')+
-   '<p>Cláusulas pendientes de aprobación. Sin firma ni reserva.</p><label>Nombre o razón social del cliente<input name="client_name" maxlength="160" required value="'+safe(decision.client_name)+'"></label><button>Guardar borrador</button></form>';
+   '<p>Cláusulas pendientes de aprobación. Sin firma ni reserva.</p><label>Nombre o razón social del cliente<input name="client_name" maxlength="160" required value="'+safe(decision.client_name)+'"></label><label>Documento del cliente<input name="client_document" maxlength="300" value="'+safe(decision.client_document)+'"></label><label>Dirección completa<textarea name="client_address" maxlength="300">'+safe(decision.client_address)+'</textarea></label><p>Menú de personal: número de artistas pendiente de verificación en la formación confirmada.</p>'+(snapshot.tax_details?.payment_method==='efectivo100'?'<p>Modalidad efectivo100: plantilla pendiente de aprobación.</p>':'')+'<button>Guardar borrador</button></form>';
 }
 function renderSent(){
- const rows=quotes.filter(q=>!q.is_test && (q.commercial_status==='ENVIADO'||q.commercial_quote_decisions));
+ const rows=quotes.filter(q=>(!q.is_test||q.reminder_status==='NO_PROGRAMADO') && (q.commercial_status==='ENVIADO'||q.commercial_quote_decisions));
  return '<h2>Presupuestos enviados</h2><div class="fe-list">'+rows.map(q=>{
    const d=q.commercial_quote_decisions;
    const options=['Enviado','Confirmado','Rechazado'].map(value=>'<option'+(d?.decision===value?' selected':'')+'>'+value+'</option>').join('');
-   return '<article class="fe-card"><h3>'+safe(q.client_label)+'</h3><p>'+safe(q.venue)+' · '+dateHuman(q.event_date)+'</p><p>Presupuesto '+safe(q.quote_number)+' v'+safe(q.revision)+' · '+dateHuman(q.sent_at?.slice(0,10))+'</p>'+
-     '<p>Seguimiento de origen: '+safe(q.commercial_status)+' · '+safe(q.reminder_status)+(q.expires_at?' · Vence '+dateHuman(q.expires_at.slice(0,10)):'')+'</p>'+docLink(q.pdf_url,'Consultar presupuesto')+
+   return '<article class="fe-card"><h3>'+safe(q.client_label)+'</h3><p>'+safe(q.venue)+' · '+dateHuman(q.event_date)+'</p><p>Presupuesto '+safe(q.quote_number)+' v'+safe(q.revision)+(q.is_test?' (PRUEBA)':'')+' · '+dateHuman(q.sent_at?.slice(0,10))+'</p>'+
+     '<p>Seguimiento de origen: '+safe(q.commercial_status)+' · '+safe(q.reminder_status==='NO_PROGRAMADO'?'Aviso no programado':q.reminder_status)+(q.expires_at?' · Vence '+dateHuman(q.expires_at.slice(0,10)):'')+'</p>'+docLink(q.pdf_url,'Consultar presupuesto')+
      '<label>Decisión comercial<select data-quote-decision="'+safe(q.source_key)+'"><option disabled'+(d?'':' selected')+'>Sin registrar</option>'+options+'</select></label>'+
      (d?.decision==='Confirmado'?quoteDraft(q.source_key,d):'')+'<p role="status" data-quote-feedback></p></article>';
  }).join('')+(rows.length?'':'<p>No constan presupuestos en seguimiento.</p>')+'</div>';
@@ -195,7 +238,7 @@ async function editQuoteDecision(event){
  select.disabled=true;
  if(button)button.disabled=true;
  try{
-   const result=await database.rpc('save_commercial_quote',{p_key:key,p_version:previous?.version??0,p_decision:decision,p_client:draft?control.elements.client_name.value:null}).single();
+   const result=await database.rpc('save_commercial_quote',{p_key:key,p_version:previous?.version??0,p_decision:decision,p_client:draft?control.elements.client_name.value:null,p_document:draft?control.elements.client_document.value:null,p_address:draft?control.elements.client_address.value:null}).single();
    if(result.error)throw result.error;
    if(epoch!==lookupEpoch)return;
    quote.commercial_quote_decisions=result.data;
@@ -338,14 +381,32 @@ for(const panel of document.querySelectorAll('.fe-attachment-panel')){const uplo
 if(panelKey===key){panel.open=true;const msg=panel.querySelector('.fe-upload-feedback');if(msg)msg.textContent='Documento guardado de forma privada.'}}
 return
 }
-if(form.dataset.feRequest){const d=new FormData(form);const record={kind:form.dataset.feRequest,client_name:String(d.get('client_name')||'').trim(),venue:String(d.get('venue')||'').trim(),event_date:d.get('event_date')||null,event_description:String(d.get('event_description')||'').trim(),request_notes:['Número de servicios: '+String(d.get('service_count')||'1'),'Presentación de precios: '+String(d.get('pricing_style')||''),'Tipo de cliente: '+String(d.get('client_type')||''),'Comisión: '+String(d.get('commission')||''),'Sonido: '+String(d.get('sound')||''),'Tarima: '+String(d.get('stage')||''),'Transporte: '+String(d.get('transport')||''),'Importe referencia: '+String(d.get('price')||''),'Presupuesto anterior: '+String(d.get('quote_number')||''),'Otros datos: '+String(d.get('request_notes')||'')].join('\n').slice(0,3000),created_by:actor.id};const result=await database.from('commercial_document_requests').insert(record).select('*').single();if(result.error)throw result.error;requests.unshift(result.data);render();const n=el('fe-action-note');if(n)n.textContent='Solicitud guardada. Abre WhatsApp desde la ficha, selecciona el grupo y envía el mensaje. Ningún documento se ha enviado automáticamente.';return}
+if(form.dataset.feRequest){const direct=form.dataset.feRequest==='presupuesto'&&e.submitter?.value!=='whatsapp';const d=new FormData(form);const record={kind:form.dataset.feRequest,client_name:String(d.get('client_name')||'').trim(),venue:String(d.get('venue')||'').trim(),event_date:d.get('event_date')||null,event_description:String(d.get('event_description')||'').trim(),request_notes:['Número de servicios: '+String(d.get('service_count')||'1'),'Presentación de precios: '+String(d.get('pricing_style')||''),'Tipo de cliente: '+String(d.get('client_type')||''),'Comisión: '+String(d.get('commission')||''),'Sonido: '+String(d.get('sound')||''),'Tarima: '+String(d.get('stage')||''),'Transporte: '+String(d.get('transport')||''),'Importe referencia: '+String(d.get('price')||''),'Presupuesto anterior: '+String(d.get('quote_number')||''),'Otros datos: '+String(d.get('request_notes')||'')].join('\n').slice(0,3000),created_by:actor.id};if(direct){
+ const storageKey='fe-direct-request-'+actor.id,signature=JSON.stringify(record);
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(signature))),b=>b.toString(16).padStart(2,'0')).join('');
+ let pending=JSON.parse(sessionStorage.getItem(storageKey)||'null');
+ if(!pending||pending.hash!==hash){pending={hash,id:crypto.randomUUID()};sessionStorage.setItem(storageKey,JSON.stringify(pending));}
+ record.id=pending.id;record.direct_pdf=true;
+ const result=await database.from('commercial_document_requests').insert(record).select('*').single();
+ let saved=result.data;
+ if(result.error){
+  if(result.error.code!=='23505')throw result.error;
+  const old=await database.from('commercial_document_requests').select('*').eq('id',pending.id).single();
+  if(old.error||Object.keys(record).some(k=>old.data?.[k]!==record[k]))throw Error('Conflicto en la solicitud guardada');
+  saved=old.data;
+ }
+ requests=[saved,...requests.filter(x=>x.id!==saved.id)];sessionStorage.removeItem(storageKey);render();
+ const note=el('fe-action-note');if(note)note.textContent='Solicitud guardada. Revisa el presupuesto antes de confirmar el PDF.';
+ Array.from(host.querySelectorAll('[data-direct-quote]')).find(button=>button.dataset.directQuote===saved.id)?.focus();return;
+}
+const result=await database.from('commercial_document_requests').insert(record).select('*').single();if(result.error)throw result.error;requests.unshift(result.data);render();const n=el('fe-action-note');if(n)n.textContent='Solicitud guardada. Abre WhatsApp desde la ficha, selecciona el grupo y envía el mensaje. Ningún documento se ha enviado automáticamente.';return}
 if(form.dataset.feEvent){const id=form.dataset.feEvent,ev=clientEvents.find(x=>x.id===id);if(!ev)return;const d=new FormData(form);const fields={};for(const k of ['repertoire','wardrobe','schedule_notes','onsite_contact'])fields[k]=String(d.get(k)||'').trim();const result=await database.from('events').update(fields).eq('id',id).select('id,repertoire,wardrobe,schedule_notes,onsite_contact').single();if(result.error)throw result.error;Object.assign(ev,result.data);render();const n=el('fe-update-feedback');if(n)n.textContent='Cambios guardados correctamente. Revisa los datos antes de comunicárselos al cliente.'}}
 catch(error){const n=form.querySelector('.fe-artist-feedback')||form.querySelector('.fe-upload-feedback')||el('fe-update-feedback')||el('fe-action-note');if(n)n.textContent='Error al guardar: '+(error.message||'Error de conexión');else alert('No se pudo guardar: '+error.message)}
 finally{button.disabled=false}
 }
 async function load(a,r,contacts=[]){clearAccountLinks();const lookup=lookupEpoch;actor=a;role=r;reviewContacts=contacts;if(!database||!a||!['admin','sales'].includes(r))return;const results=await Promise.all([
 database.from('accounts_event_catalog').select('year,source_row,event_date,venue,client_label,schedule,quote_number,source_link,quotation_url,contract_url,account_values').in('year',[2026,2027]).limit(1000),
-database.from('fe_quote_followups').select('source_key,quote_number,revision,client_label,venue,event_date,commercial_status,sent_at,expires_at,reminder_status,pdf_url,is_test,commercial_quote_decisions(decision,version,client_name,snapshot)').limit(1000),
+database.from('fe_quote_followups').select(followupColumns).limit(1000),
 database.from('events').select('id,title,venue,event_date,performance,status,is_test,quotation_url,contract_url,wardrobe,repertoire,schedule_notes,onsite_contact,quote_terms_id,enquiry_id').limit(1000),
 database.from('commercial_document_requests').select('*').order('created_at',{ascending:false}).limit(300),
 database.from('event_tasks').select('event_id,title,completed').limit(1000),

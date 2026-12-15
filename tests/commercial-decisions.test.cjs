@@ -9,6 +9,7 @@ test('exact revision, retries, draft and access in isolated PostgreSQL',async()=
  try{
  await db.exec(fs.readFileSync('tests/commercial-decisions-fixture.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261215090000_commercial_quote_decisions.sql','utf8'));
+ await db.exec(fs.readFileSync('supabase/migrations/20261215090200_quote_draft_identity.sql','utf8'));
  const save=async(version,state,name=null)=>(await db.query('select * from save_commercial_quote($1,$2,$3,$4)',['TEST-v1',version,state,name])).rows[0];
  await db.exec("set role authenticated; set test.profile='sales'");
  assert.equal((await save(0,'Enviado')).version,1);
@@ -64,4 +65,16 @@ test('staff entry opens the exact draft, saves the client and reopens after relo
  pdfForm.requestSubmit();await new Promise(setImmediate);
  assert.equal(pdfForm.querySelector('a').href,'https://drive.google.com/uc?export=download&id=fixture_pdf');
  dom.window.close();
+});
+test('direct decision freezes issued terms with no accepted quote or event',async()=>{
+ const db=new PGlite();
+ try{
+  for(const path of ['tests/commercial-decisions-fixture.sql','supabase/migrations/20261215090000_commercial_quote_decisions.sql','supabase/migrations/20261215090200_quote_draft_identity.sql'])await db.exec(fs.readFileSync(path,'utf8'));
+  await db.exec(`update fe_quote_followups set issued_terms='{"total_payable_eur":321,"deposit_payable_eur":0,"conditions":"Condición ficticia"}'; set role authenticated; set test.profile='sales'`);
+  const r=await db.query("select * from save_commercial_quote('TEST-v1',0,'Confirmado','Prueba','FICTICIO','Dirección ficticia')");
+  assert.equal(r.rows[0].snapshot.total_payable_eur,321);assert.equal(r.rows[0].client_document,'FICTICIO');
+  await db.exec('reset role');
+  await assert.rejects(db.exec("update fe_quote_followups set issued_terms='{}'"),/inmutables/);
+  assert.equal((await db.query("select * from accepted_quote_terms where version=1")).rows.length,0);
+ }finally{await db.close();}
 });

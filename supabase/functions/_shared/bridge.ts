@@ -36,7 +36,7 @@ export async function accepted(db:any,id:string,testMode:boolean){const x=await 
 const scriptUrl='https://script.google.com/macros/s/AKfycbwuqhtUABn3lExsnnmnkn5f9n80xLvsL02rkvL_b373uPGr0EEyuiCViqcza9Xx9MtKgg/exec?fe_app_bridge=1';
 export async function scriptRead(operation:string,choice:any){const {secret}=settings();const requestId=crypto.randomUUID(),timestamp=String(Math.floor(Date.now()/1000));
  const payload=JSON.stringify({operation,request_id:requestId,...choice});const envelope={kind:'fe_app_bridge',timestamp,payload,signature:await mac(secret,'request:'+timestamp+'.'+payload)};
- const writing=operation==='commercial_pdf';
+ const writing=['commercial_pdf','commercial_preview','commercial_create'].includes(operation);
  const configured=writing?Deno.env.get('FE_COMMERCIAL_PDF_DEPLOYMENT_ID'):null;
  if(writing&&(!configured||!/^[A-Za-z0-9_-]{20,160}$/.test(configured)))throw new Problem(503,'Despliegue de PDF pendiente de configuración');
  let target=writing?'https://script.google.com/macros/s/'+configured+'/exec?fe_app_bridge=1':scriptUrl,method='POST',data:BodyInit|undefined=JSON.stringify(envelope);let response:Response|undefined;let retryRemaining=writing?0:1;

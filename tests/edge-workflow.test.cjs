@@ -109,3 +109,14 @@ test('Commercial PDF checks staff, deployment, signed revision and a single tran
   const e=env(opts);assert.equal((await e.request('quote-bridge',body,{auth})).status,expected);assert.equal(e.network.length,calls);
  }
 });
+test('direct PDF indexes the signed issued version on demand with no acceptance or duplicate row',async()=>{
+ const key='X26-P900001-v1',id='fixture_file';
+ const issued={total_payable_eur:321,deposit_payable_eur:0,billing_mode:'individual_full_invoice',service:'Prueba',description:'Prueba',conditions:'Prueba',tax_details:{base_eur:300,invoiced_base_eur:300,vat_eur:21,withholding_eur:0,rounding_eur:0,payment_method:'efectivo100'}};
+ const row={quote_number:'X26-P900001',source_key:key,revision:1,is_test:true,commercial_status:'ENVIADO',sent_at:'2031-04-01T12:00:00Z',expires_at:'2031-04-16T12:00:00Z',client_label:'PRUEBA',venue:'Prueba',event_date:'2031-06-01',pdf_url:'https://drive.google.com/file/d/'+id+'/view',reminder_status:'NO_PROGRAMADO',issued_terms:issued};
+ const e=env({actorRole:'sales',pdfDeploymentId:'fixture_deployment_for_tests',scriptPayload:{state:'ready',source_key:key,file_id:id,followup:row}});
+ const body={operation:'commercial_pdf',source_sheet:'FE_Cola',quote_number:row.quote_number,version:1,source_key:key};
+ for(let i=0;i<2;i++)assert.equal((await e.request('quote-bridge',body)).status,200);
+ assert.equal(e.tables.fe_quote_followups.length,1);assert.equal(e.tables.fe_quote_followups[0].issued_terms.total_payable_eur,321);
+ assert.equal(e.tables.fe_quote_followups[0].reminder_status,'NO_PROGRAMADO');
+ assert.equal(e.tables.accepted_quote_terms.length,0);
+});

@@ -2,6 +2,20 @@ import {route,body,database,staff,runtime,selection,accepted,scriptRead,quotatio
 import {catalogSelection,catalogPage,detailSelection,sourceDetail} from '../_shared/source-catalog.ts';
 Deno.serve(route(async request=>{
  const db=database(),actor=await staff(request,db),b=await body(request),testMode=await runtime(db);
+ if(b.operation==='commercial_preview'||b.operation==='commercial_create'){
+  if(!uuid(b.document_id)||b.operation==='commercial_create'&&!uuid(b.ticket))throw new Problem(422,'Selecciona una solicitud y su revisión');
+  const saved=await db.from('commercial_document_requests').select('id,kind,direct_pdf,client_name,event_date,venue,event_description,request_notes').eq('id',b.document_id).single();
+  if(saved.error||saved.data?.kind!=='presupuesto'||saved.data.direct_pdf!==true)throw new Problem(409,'Selecciona una solicitud directa de presupuesto');
+  const row=saved.data;
+  if(testMode&&!/^PRUEBA(?:\s|$)/i.test(row.client_name))throw new Problem(409,'Utiliza una solicitud ficticia identificada como PRUEBA');
+  if(!row.event_date||!row.venue||!row.event_description)throw new Problem(422,'Completa los datos del evento');
+  const text=['Cliente: '+row.client_name,'Fecha: '+row.event_date,'Lugar: '+row.venue,'Servicios: '+row.event_description,row.request_notes].join('\n');
+  if(text.length>6000)throw new Problem(422,'Reduce el texto de la solicitud');
+  const result=await scriptRead(b.operation,{document_id:row.id,text,input_hash:await hash(text),test_mode:testMode,ticket:b.ticket});
+  if(result?.state==='registered'&&typeof result.quote_number==='string'&&/^(?:\d{5,7}|X\d{2}-P\d{6})$/.test(result.quote_number)&&result.version===1&&result.source_key===result.quote_number+'-v1'&&result.quote_number.startsWith('X')===testMode)return {state:'registered',quote_number:result.quote_number,version:1,source_key:result.source_key};
+  if(b.operation==='commercial_preview'&&result?.state==='preview'&&uuid(result.ticket)&&Number.isFinite(result.total)&&result.total>=0&&['client','venue','date','service','description','terms'].every(k=>typeof result[k]==='string'))return result;
+  throw new Problem(502,'La cola no confirmó la operación');
+ }
  if(b.operation==='commercial_pdf'){
   const choice=detailSelection(b,testMode,actor.role);
   if(choice.source_sheet!=='FE_Cola')throw new Problem(422,'Selecciona una revisión de la cola de presupuestos');
@@ -9,6 +23,13 @@ Deno.serve(route(async request=>{
   if(result?.source_key!==choice.source_key)throw new Problem(502,'Revisión de PDF inesperada');
   if(result.state==='pending')return {source_key:choice.source_key,state:'pending'};
   if(result.state!=='ready'||typeof result.file_id!=='string'||!/^[A-Za-z0-9_-]{1,160}$/.test(result.file_id))throw new Problem(502,'Referencia de PDF no válida');
+  if(result.followup){
+   const p=result.followup;
+   if(p.source_key!==choice.source_key||p.is_test!==testMode||p.pdf_url.split('/')[5]!==result.file_id||!p.issued_terms)throw new Problem(502,'El registro de origen no coincide con el documento');
+   const {url,secret}=settings(),raw=JSON.stringify(p),timestamp=String(Math.floor(Date.now()/1000));
+   const saved=await fetch(url+'/functions/v1/ingest-quote-followup',{method:'POST',headers:{'Content-Type':'application/json','x-fe-timestamp':timestamp,'x-fe-signature':await mac(secret,timestamp+'.'+raw)},body:raw,signal:AbortSignal.timeout(15000)});
+   if(!saved.ok)throw new Problem(409,'PDF guardado. Pulsa Comprobar PDF para completar su registro en el panel.');
+  }
   return {source_key:choice.source_key,state:'ready',file_id:result.file_id};
  }
  if(b.operation==='source_detail'){

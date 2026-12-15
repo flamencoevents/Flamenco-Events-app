@@ -22,6 +22,7 @@ test('PostgREST returns a to-one embedded decision and the persisted draft after
   db=new Client({host:'127.0.0.1',password,port:pgPort,user:'fixture',database:'postgres'});await db.connect();
   await db.query(fs.readFileSync('tests/commercial-decisions-fixture.sql','utf8'));
   await db.query(fs.readFileSync('supabase/migrations/20261215090000_commercial_quote_decisions.sql','utf8'));
+  await db.query(fs.readFileSync('supabase/migrations/20261215090200_quote_draft_identity.sql','utf8'));
   await db.query("alter database postgres set test.profile='sales'; grant select on fe_quote_followups to authenticated; insert into accepted_quote_terms values (null,'TEST',1,460,0,'test',null)");
   const port=await freePort(),url='http://127.0.0.1:'+port;
   rest=spawn(process.env.POSTGREST,[],{env:{PATH:process.env.PATH,PGRST_DB_URI:'postgresql://fixture:'+password+'@127.0.0.1:'+pgPort+'/postgres',PGRST_DB_SCHEMAS:'public',PGRST_DB_ANON_ROLE:'authenticated',PGRST_SERVER_HOST:'127.0.0.1',PGRST_SERVER_PORT:String(port)},stdio:['ignore','ignore','pipe']});
