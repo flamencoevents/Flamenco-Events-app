@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const room={window:{}};
+const room={window:{},TextEncoder};
 vm.runInNewContext(fs.readFileSync('commercial-quote-issue.js','utf8'),room);
 const api=room.window.FECommercialQuoteIssue;
 const id='11111111-1111-4111-8111-111111111111',owner='22222222-2222-4222-8222-222222222222';
@@ -87,4 +87,15 @@ test('existing staff entry loads the helper first; final wizard handler gates le
  const passive=dashboard.slice(dashboard.indexOf('function render(){'),dashboard.indexOf('let quoteIssueController'));
  assert.match(passive,/restoreQuoteDraft\(open\);drawQuoteIssue\(open\)/);
  assert.doesNotMatch(passive,/startQuoteIssue\(|\.confirm\(|\.readStatus\(/);
+});
+
+test('ordinary wizard notes ending with an unfilled price are canonically trimmed before Edge; excess text never locks or calls the gateway',async()=>{
+ const x=wiring(({operation})=>operation==='commercial_issue_capabilities'?capabilities:reviewed);
+ const invalid=await x.start({row:{...row,event_description:'á'.repeat(4500)}});
+ assert.equal(invalid.phase,'invalid_form');assert.equal(x.calls.length,0);assert.deepEqual(x.shared.values(),[]);
+ const padded={...row,request_notes:'FE_QUOTE_SPEC_V1 {}\nTransporte: Coche\nImporte referencia: ',event_description:' Servicio ficticio '};
+ assert.equal((await x.start({row:padded})).phase,'review_ready');
+ assert.equal(x.calls[1].form.event_description,'Servicio ficticio');
+ assert.equal(x.calls[1].form.request_notes,'FE_QUOTE_SPEC_V1 {}\nTransporte: Coche\nImporte referencia:');
+ assert.equal(padded.request_notes.endsWith(' '),true);
 });
