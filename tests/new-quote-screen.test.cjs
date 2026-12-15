@@ -14,7 +14,7 @@ test('Nuevo presupuesto does not ask staff to use WhatsApp to create the quote',
   const quote=ctx.renderRequest('presupuesto');
   assert.match(quote,/<b>Prepara el presupuesto desde el panel.<\/b>/);
   assert.doesNotMatch(quote,/Continúa la solicitud en WhatsApp|Selecciona el grupo/);
-  assert.match(quote,/<button type="submit" value="direct">Guardar y pasar a revisión<\/button>/);
+  assert.match(quote,/<button type="submit" value="direct" disabled>Guardar y pasar a revisión<\/button>/);
   assert.doesNotMatch(quote,/Guardar para continuar en WhatsApp|value="whatsapp"/);
   assert.match(quote,/No necesitas abrir WhatsApp para crear el presupuesto/);
   const contract=ctx.renderRequest('contrato');
@@ -57,6 +57,7 @@ test('staff.html saves on Enter, focuses the draft, confirms and opens its PDF w
     then(resolve){resolve({data:[]});}};return q;},
     functions:{invoke:async(_, {body})=>{
      operations.push(body.operation);
+     if(body.operation==='commercial_services')return {data:{services:[{code:'1.1',label:'Servicio ficticio',formation:'Formación ficticia',base_eur:123.45}]}};
      if(body.operation==='commercial_preview')return {data:{state:'preview',ticket:'fixture',total:321}};
      if(body.operation==='commercial_create')return {data:{state:'registered',source_key:key,quote_number:'X26-P900001',version:1}};
      return {data:{state:'ready',source_key:key,file_id:'fixture_file'}};
@@ -64,13 +65,16 @@ test('staff.html saves on Enter, focuses the draft, confirms and opens its PDF w
   w.eval(source);w.FECommercialDashboard.init(db);await w.FECommercialDashboard.load({id:'fixture-actor'},'sales');
   d.querySelector('[data-fe-section="presupuesto"]').click();
   const form=d.querySelector('[data-fe-request="presupuesto"]');
+  await new Promise(setImmediate);const selector=form.elements.service_code_primary;
+  assert.equal(selector.disabled,false);selector.value="1.1";selector.dispatchEvent(new w.Event("change"));
+  assert.match(form.querySelector("[data-fe-price-reference]").textContent,/123,45/);
   for(const [field,value] of Object.entries({client_name:'PRUEBA ficticia',venue:'Lugar ficticio',event_description:'Servicio ficticio',event_date:'2031-05-03'}))form.elements[field].value=value;
   form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
   for(let n=0;n<50&&!d.querySelector('[data-direct-quote]');n++)await new Promise(r=>setTimeout(r,10));
-  const review=d.querySelector('[data-direct-quote]');assert.equal(saved.length,1);assert.equal(saved[0].direct_pdf,true);
-  assert.equal(d.activeElement,review);assert.equal(operations.length,0);
+  const review=d.querySelector('[data-direct-quote]');assert.equal(saved.length,1);assert.equal(saved[0].direct_pdf,true);assert.deepEqual(Array.from(saved[0].service_codes),["1.1"]);
+  assert.equal(d.activeElement,review);assert.deepEqual(operations,["commercial_services","commercial_services"]);
   review.click();await new Promise(setImmediate);review.click();await new Promise(setImmediate);
-  assert.deepEqual(operations,['commercial_preview','commercial_create','commercial_pdf']);
+  assert.deepEqual(operations.filter(x=>x!=='commercial_services'),['commercial_preview','commercial_create','commercial_pdf']);
   assert.equal(review.closest('article').querySelector('a').href,'https://drive.google.com/uc?export=download&id=fixture_file');
   d.querySelector('[data-fe-section="enviados"]').click();
   assert.match(d.querySelector('#fe-commercial-dashboard').textContent,/Aviso no programado/);

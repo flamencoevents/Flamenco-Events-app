@@ -2,16 +2,30 @@ import {route,body,database,staff,runtime,selection,accepted,scriptRead,quotatio
 import {catalogSelection,catalogPage,detailSelection,sourceDetail} from '../_shared/source-catalog.ts';
 Deno.serve(route(async request=>{
  const db=database(),actor=await staff(request,db),b=await body(request),testMode=await runtime(db);
+ if(b.operation==='commercial_services'){
+  const source=await scriptRead('commercial_services',{test_mode:testMode});
+  if(!Array.isArray(source?.services)||source.services.length<1||source.services.length>100)throw new Problem(502,'Catálogo no disponible');
+  const codes=new Set<string>();
+  return {services:source.services.map((x:any)=>{
+   if(typeof x?.code!=='string'||!/^[1-4]\.\d{1,2}$/.test(x.code)||codes.has(x.code)||
+      typeof x.label!=='string'||!x.label.trim()||x.label.length>160||typeof x.formation!=='string'||x.formation.length>400||
+      typeof x.base_eur!=='number'||!Number.isFinite(x.base_eur)||x.base_eur<0||x.base_eur>9999999)throw new Problem(502,'Servicio de catálogo no válido');
+   codes.add(x.code);
+   return {code:x.code,label:x.label,formation:x.formation,base_eur:x.base_eur};
+  })};
+ }
  if(b.operation==='commercial_preview'||b.operation==='commercial_create'){
   if(!uuid(b.document_id)||b.operation==='commercial_create'&&!uuid(b.ticket))throw new Problem(422,'Selecciona una solicitud y su revisión');
-  const saved=await db.from('commercial_document_requests').select('id,kind,direct_pdf,client_name,event_date,venue,event_description,request_notes').eq('id',b.document_id).single();
+  const saved=await db.from('commercial_document_requests').select('id,kind,direct_pdf,client_name,event_date,venue,event_description,request_notes,service_codes').eq('id',b.document_id).single();
   if(saved.error||saved.data?.kind!=='presupuesto'||saved.data.direct_pdf!==true)throw new Problem(409,'Selecciona una solicitud directa de presupuesto');
   const row=saved.data;
   if(testMode&&!/^PRUEBA(?:\s|$)/i.test(row.client_name))throw new Problem(409,'Utiliza una solicitud ficticia identificada como PRUEBA');
   if(!row.event_date||!row.venue||!row.event_description)throw new Problem(422,'Completa los datos del evento');
-  const text=['Cliente: '+row.client_name,'Fecha: '+row.event_date,'Lugar: '+row.venue,'Servicios: '+row.event_description,row.request_notes].join('\n');
+  const codes=row.service_codes??[];
+  if(!Array.isArray(codes)||codes.length>2||codes.some((c:unknown)=>typeof c!=='string'||!/^[1-4]\.\d{1,2}$/.test(c)))throw new Problem(422,'Revisa el código de los servicios elegidos');
+  const text=['Códigos seleccionados: '+codes.join(' + '),'Cliente: '+row.client_name,'Fecha: '+row.event_date,'Lugar: '+row.venue,'Servicios: '+row.event_description,row.request_notes].join('\n');
   if(text.length>6000)throw new Problem(422,'Reduce el texto de la solicitud');
-  const result=await scriptRead(b.operation,{document_id:row.id,text,input_hash:await hash(text),test_mode:testMode,ticket:b.ticket});
+  const result=await scriptRead(b.operation,{document_id:row.id,text,input_hash:await hash(text),test_mode:testMode,ticket:b.ticket,service_codes:codes});
   if(result?.state==='registered'&&typeof result.quote_number==='string'&&/^(?:\d{5,7}|X\d{2}-P\d{6})$/.test(result.quote_number)&&result.version===1&&result.source_key===result.quote_number+'-v1'&&result.quote_number.startsWith('X')===testMode)return {state:'registered',quote_number:result.quote_number,version:1,source_key:result.source_key};
   if(b.operation==='commercial_preview'&&result?.state==='preview'&&uuid(result.ticket)&&Number.isFinite(result.total)&&result.total>=0&&['client','venue','date','service','description','terms'].every(k=>typeof result[k]==='string'))return result;
   throw new Problem(502,'La cola no confirmó la operación');

@@ -143,3 +143,21 @@ test('direct intake signs saved request data, separates price review from regist
   const denied=env({actorRole:role});assert.equal((await denied.request('quote-bridge',preview,{auth})).status,status);assert.equal(denied.network.length,0);
  }
 });
+
+test('commercial services require a staff session and expose only a signed commercial reference',async()=>{
+ const body={operation:'commercial_services'};
+ const source={services:[{code:'1.1',label:'Servicio ficticio',formation:'Formación ficticia',base_eur:123.45,coste_privado:88}]};
+ for(const actorRole of ['admin','sales']){
+  const e=env({actorRole,pdfDeploymentId:'fixture_deployment_for_tests',scriptPayload:source}),r=await e.request('quote-bridge',body);
+  assert.equal(r.status,200);assert.deepEqual(await r.json(),{services:[{code:'1.1',label:'Servicio ficticio',formation:'Formación ficticia',base_eur:123.45}]});
+  assert.equal(e.writes.length,0);
+ }
+ for(const [actorRole,auth,status] of [['client',true,403],['sales',false,401]]){
+  const e=env({actorRole,pdfDeploymentId:'fixture_deployment_for_tests',scriptPayload:source});
+  assert.equal((await e.request('quote-bridge',body,{auth})).status,status);
+  assert.equal(e.network.length,0);
+ }
+ const dup=env({pdfDeploymentId:'fixture_deployment_for_tests',scriptPayload:{services:[source.services[0],source.services[0]]}});
+ assert.equal((await dup.request('quote-bridge',body)).status,502);
+});
+
