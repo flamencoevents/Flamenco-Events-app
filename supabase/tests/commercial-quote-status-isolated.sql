@@ -1,5 +1,10 @@
 \set ON_ERROR_STOP on
 -- Run ONLY against a fresh disposable PostgreSQL instance; there are no production connections here.
+do $begin
+  if current_database() <> 'quote_fixture' or to_regclass('public.fe_quote_followups') is not null then
+    raise exception 'Fixture requires an empty disposable quote_fixture database';
+  end if;
+end$;
 create role anon;
 create role authenticated;
 create role service_role bypassrls;
