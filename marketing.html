@@ -158,7 +158,7 @@ if(!['admin','sales'].includes(profile.data?.role)){gate.textContent='Acceso exc
 const saved=await db.from('marketing_task_progress').select('task_id,state,owner_label,next_action,evidence_note,evidence_url,updated_at');
 if(saved.error)throw saved.error;
 for(const row of saved.data||[])records.set(row.task_id,row);
-gate.classList.add('hidden');$('workspace').classList.remove('hidden');draw();
+gate.classList.add('hidden');$('workspace').classList.remove('hidden');draw();if(location.hash)$(location.hash.slice(1))?.scrollIntoView();
 const out=$('logout');out.classList.remove('hidden');out.addEventListener('click',async()=>{await db.auth.signOut();location.replace('./portal.html')});
 }catch(error){gate.textContent='No se pudo cargar el panel: '+(error.message||'Error de conexión')}
 })();

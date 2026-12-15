@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),vm=requir
 function setup(){
  const nodes=new Map(),root={lang:'es',setAttribute(k,v){this[k]=v}};
  const node=id=>{if(!nodes.has(id))nodes.set(id,{innerHTML:'',hidden:false,textContent:'',addEventListener(){}});return nodes.get(id)};
- const ctx=vm.createContext({window:{},document:{documentElement:root,getElementById:node},Intl,Date,console,alert(){}});
+ const ctx=vm.createContext({window:{addEventListener(){}},document:{documentElement:root,getElementById:node},Intl,Date,console,alert(){}});
  for(const f of ['ui-state.js','workflow.js'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
  const source=fs.readFileSync('portal.html','utf8').match(/<script>\s*([\s\S]*?)<\/script>/)[1].replace(/start\(\);\s*$/,'');vm.runInContext(source,ctx);return {ctx,node,root};
 }

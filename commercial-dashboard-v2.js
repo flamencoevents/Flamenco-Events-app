@@ -12,7 +12,7 @@ let accountSources=new Map(),lookupEpoch=0;
 let database=null,actor=null,role=null,active='inicio',calMonth=new Date().getMonth(),calYear=new Date().getFullYear(),yearClosed=calYear,closed=[],quotes=[],clientEvents=[],requests=[],selectedClient=null,portalTasks=[],portalPayments=[],portalContracts=[],portalChanges=[],portalMessages=[],portalDocuments=[],attachments=[],artistRoster=[],artistAssignments=[],verifiedArtistFees=[],quoteTerms=[],reviewContacts=[];
 function init(db){database=db;const nav=el('fe-commercial-main-nav'),host=el('fe-commercial-dashboard');if(!db||!nav||!host)return;
 nav.innerHTML='<button data-fe-section="inicio">Inicio · Calendario</button><button data-fe-section="fechas">Fechas cerradas</button><button data-fe-section="presupuesto">Nuevo presupuesto</button><button data-fe-section="contrato">Nuevo contrato</button><button data-fe-section="enviados">Presupuestos enviados</button><button data-fe-section="clientes">Nuestros clientes</button><button data-fe-section="bodas">Bodas.net</button><button data-fe-section="otras">Otras funciones</button>';
-nav.addEventListener('click',e=>{const b=e.target.closest('[data-fe-section]');if(b)show(b.dataset.feSection)});
+nav.addEventListener('click',e=>{const b=e.target.closest('[data-fe-section]');if(b){const hash='#'+b.dataset.feSection;if(location.hash!==hash)history.pushState(null,'',hash);show(b.dataset.feSection)}});
 host.addEventListener('click',e=>{const prev=e.target.closest('[data-fe-month]');if(prev){const delta=Number(prev.dataset.feMonth),d=new Date(calYear,calMonth+delta,1);calYear=d.getFullYear();calMonth=d.getMonth();render();return}const target=e.target.closest('[data-fe-client]');if(target){selectedClient=target.dataset.feClient;render();return}const go=e.target.closest('[data-fe-edit-portal]');if(go){selectedClient=go.dataset.feEditPortal;render();return}const copy=e.target.closest('[data-fe-copy]');if(copy){const request=requests.find(x=>x.id===copy.dataset.feCopy);if(request){const message=formatRequest(request);if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(message).then(()=>{el('fe-action-note').textContent='Texto copiado. Selecciona el grupo en WhatsApp, pega el mensaje y envíalo.'}).catch(()=>{el('fe-action-note').textContent='No se pudo copiar: selecciona el texto desde la ficha.'})}else el('fe-action-note').textContent=message}return}});
 host.addEventListener('click',async e=>{
 const button=e.target.closest('[data-fe-open-file]');if(!button)return;
@@ -27,7 +27,8 @@ finally{button.disabled=false}
 host.addEventListener('change',e=>{if(e.target.id==='fe-year-closed'){yearClosed=Number(e.target.value);render()}});
 host.addEventListener('submit',prepareReviewRequest);
 host.addEventListener('submit',onSubmit);
-show('inicio');
+function openSection(){const key=location.hash.slice(1);show([...nav.querySelectorAll('[data-fe-section]')].some(b=>b.dataset.feSection===key)?key:'inicio')}
+window.addEventListener('hashchange',openSection);openSection();
 }
 function visible(mark){for(const b of el('fe-commercial-main-nav').querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.feSection===mark?'page':'false')}
 function show(section){active=section;visible(section);el('fe-commercial-dashboard').hidden=false;el('fe-old-extras').hidden=section!=='otras';render()}

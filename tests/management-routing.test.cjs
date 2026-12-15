@@ -1,7 +1,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 function routing(){const ctx=vm.createContext({window:{},URLSearchParams});vm.runInContext(fs.readFileSync('management-routing.js','utf8'),ctx);return ctx.window.FEManagement;}
-test('Management root targets admin only on exact HTTPS custom domain',()=>{
- const r=routing(),base={protocol:'https:',hostname:'gestion.flamencoevents.net',pathname:'/',search:''};assert.equal(r.homeTarget(base),'./admin.html');assert.equal(r.homeTarget({...base,pathname:'/index.html'}),'./admin.html');
+test('Management root targets authenticated portal only on exact HTTPS custom domain',()=>{
+ const r=routing(),base={protocol:'https:',hostname:'gestion.flamencoevents.net',pathname:'/',search:''};assert.equal(r.homeTarget(base),'./portal.html');assert.equal(r.homeTarget({...base,pathname:'/index.html'}),'./portal.html');
  for(const patch of [{hostname:'flamencoevents.github.io'},{hostname:'www.flamencoevents.net'},{hostname:'gestion.flamencoevents.net.attacker.invalid'},{protocol:'http:'},{pathname:'/portal.html'},{search:'?view=public'}])assert.equal(r.homeTarget({...base,...patch}),null);
 });
 test('Management routes sales and clients without treating unknown roles as staff',()=>{
