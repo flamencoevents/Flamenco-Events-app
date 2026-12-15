@@ -9,7 +9,7 @@ vm.runInNewContext(source.replace('})(window);','root.check={renderRequest,colle
 const api=ctx.window.check;
 const form=(data)=>new URLSearchParams(data);
 const saved=(data)=>{
- const d=form(data),s=api.collectRequestServices(d,'presupuesto');
+ const d=form(data);if(d.get('quote_wizard')==='1'){if(!d.has('client_type'))d.set('client_type','Particular');if(!d.has('quote_fiscal_mode'))d.set('quote_fiscal_mode','individual_reservation');}const s=api.collectRequestServices(d,'presupuesto');
  return {id:'ficticio',kind:'presupuesto',status:'draft',client_name:'Prueba',venue:'Ensayo',created_at:'2026-12-15T12:00:00Z',event_description:s.description,request_notes:api.requestNotes(d,s)};
 };
 test('quote shows three service/option slots, 14 labels, and separate logistics controls',()=>{
@@ -17,13 +17,13 @@ test('quote shows three service/option slots, 14 labels, and separate logistics 
  const first=html.match(/<select name="catalog_service" required>([\s\S]*?)<\/select>/)[1];
  assert.equal((first.match(/<option>/g)||[]).length,14);
  assert.doesNotMatch(first,/€|https:\/\/|@/);
- for(const name of ['quote_mode','catalog_third','quote_amount_2','car_origin_0','car_km_0','car_rate_0','car_fuel_0','flight_from','flight_to','flight_quote','quote_tolls','quote_nights','quote_hotel','quote_meals','quote_extras','quote_vat','quote_irpf','quote_invoice_details','quote_conditions']){
+ for(const name of ['quote_mode','catalog_third','quote_amount_2','car_origin_0','car_km_0','car_rate_0','car_fuel_0','flight_from','flight_to','flight_quote','quote_tolls','quote_nights','quote_hotel','quote_meals','quote_extras','quote_vat','quote_fiscal_mode','quote_invoice_details','quote_conditions']){
   assert.match(html,new RegExp('name="'+name+'"'));
  }
  assert.equal((html.match(/name="transport"/g)||[]).length,1);
  assert.equal((html.match(/name="commission"/g)||[]).length,1);
  assert.doesNotMatch(html,/Número de presupuesto anterior/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-siete-pasos/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-fiscalidad/);
 });
 test('three services keep one total and are not passed to the incompatible bot',()=>{
  const row=saved({quote_mode:'bundle',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',catalog_third:'Sonorización',price:'1850,25',event_description:'Dos pases'});
@@ -99,7 +99,7 @@ test('wizard plan saves car estimates, flight data and hotel separately, with no
 });
 
 test('step seven shows known expenses separately from the independently quoted options',()=>{
- const d=form({quote_wizard:'1',quote_mode:'alternatives',catalog_service:'Dúo Son del Alma',catalog_second:'Sonorización',quote_amount_0:'1250,50',quote_amount_1:'800',transport:'Coche',car_count:'2',car_origin_0:'Jerez',car_km_0:'100',car_rate_0:'7',car_fuel_0:'1,60',car_origin_1:'Cádiz',lodging_artists:'2',quote_hotel:'49',quote_meals:'32,50',quote_extras:'15',quote_vat:'review',client_name:'<nombre>',venue:'Lugar ficticio',event_date:'2027-06-10'});
+ const d=form({quote_wizard:'1',client_type:'Particular',quote_fiscal_mode:'individual_reservation',quote_mode:'alternatives',catalog_service:'Dúo Son del Alma',catalog_second:'Sonorización',quote_amount_0:'1250,50',quote_amount_1:'800',transport:'Coche',car_count:'2',car_origin_0:'Jerez',car_km_0:'100',car_rate_0:'7',car_fuel_0:'1,60',car_origin_1:'Cádiz',lodging_artists:'2',quote_hotel:'49',quote_meals:'32,50',quote_extras:'15',quote_vat:'review',client_name:'<nombre>',venue:'Lugar ficticio',event_date:'2027-06-10'});
  const spec=api.collectRequestServices(d,'presupuesto').spec,info=api.quoteCostPreview(spec);
  assert.equal(info.knownCents,11890);
  assert.ok(info.pending.includes('Combustible · vehículo 2'));
@@ -108,7 +108,7 @@ test('step seven shows known expenses separately from the independently quoted o
  assert.doesNotMatch(summary,/2050,50|Total conjunto|<nombre>/);
  assert.match(summary,/&lt;nombre&gt;/);
  assert.match(summary,/Los precios no se suman/);
- const single=form({quote_wizard:'1',catalog_service:'Sonorización',price:'900',lodging_artists:'0',quote_extras:'25'});
+ const single=form({quote_wizard:'1',client_type:'Particular',quote_fiscal_mode:'individual_reservation',catalog_service:'Sonorización',price:'900',lodging_artists:'0',quote_extras:'25'});
  assert.match(api.quoteSummary(single),/Precio final conjunto[\s\S]*900,00/);
  assert.doesNotMatch(api.quoteSummary(single),/925,00/);
 });
@@ -125,4 +125,18 @@ test('diet allowances belong to page 4; extras and tax appear only on page 6',()
  assert.match(screen(6),/name="quote_vat"/);
  assert.match(screen(7),/data-wiz-recap/);
  assert.match(html,/<button type="submit" hidden>Confirmar<\/button>/);
+});
+test('the three billing modes preserve user-entered prices and do not infer tax exemption',()=>{
+ const base={quote_wizard:'1',catalog_service:'Dúo Son del Alma',price:'1000'};
+ const cash=api.quoteSpecRecord(saved({...base,quote_fiscal_mode:'individual_full_invoice'}));
+ assert.equal(cash.billing.paymentMethod,'cash');assert.equal(cash.billing.cashReview,'general_limit_reached');
+ assert.equal(cash.billing.vatTreatment,'review_applicable');assert.equal(cash.totalCents,100000);
+ const below=api.quoteSpecRecord(saved({...base,price:'999,99',quote_fiscal_mode:'individual_full_invoice'}));
+ assert.equal(below.billing.cashReview,'check_full_transaction');
+ const booking=api.quoteSpecRecord(saved({...base,quote_fiscal_mode:'individual_reservation'}));
+ assert.equal(booking.billing.mode,'individual_reservation');assert.equal(booking.billing.vatTreatment,'review_advance_and_balance');
+ const company=api.quoteSpecRecord(saved({...base,client_type:'Empresa',quote_fiscal_mode:'individual_full_invoice'}));
+ assert.equal(company.billing.mode,'business_full_invoice');assert.equal(company.billing.invoicePercent,100);assert.equal(company.billing.indicativeProfessionalWithholdingPercent,15);
+ assert.equal(company.billing.withholdingReview,'required');assert.equal(company.totalCents,100000);
+ assert.throws(()=>saved({...base,quote_fiscal_mode:''}),/modalidad fiscal/);
 });

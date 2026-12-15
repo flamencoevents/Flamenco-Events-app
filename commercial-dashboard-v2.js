@@ -209,9 +209,9 @@ const QUOTE_DETAIL_FIELDS=[
  ['vat','IVA','tax'],['irpf','IRPF','tax'],['invoice_details','Detalles de facturación','text'],
  ['conditions','Condiciones adicionales','long']
 ];
-function renderQuoteDetails(onlyGroups){
+function renderQuoteDetails(onlyGroups,{omit=[]}={}){
  const groups=onlyGroups?[['Dietas',7,9],['Extras, fiscalidad y condiciones',9,15]].filter(g=>onlyGroups.includes(g[0])):[['Desplazamiento',0,5],['Alojamiento y dietas',5,9],['Extras, fiscalidad y condiciones',9,15]];
- return groups.map(([title,start,end])=>'<fieldset class="fe-quote-detail-group"><legend>'+title+'</legend><div class="fe-fields">'+QUOTE_DETAIL_FIELDS.slice(start,end).map(([key,label,type])=>{
+ return groups.map(([title,start,end])=>'<fieldset class="fe-quote-detail-group"><legend>'+title+'</legend><div class="fe-fields">'+QUOTE_DETAIL_FIELDS.slice(start,end).filter(([key])=>!omit.includes(key)).map(([key,label,type])=>{
   const name='quote_'+key;
   const control=type==='tax'?'<select name="'+name+'"><option value="">Según modalidad fiscal</option><option value="review">Revisar antes de emitir</option></select>'
    :type==='long'?'<textarea name="'+name+'" maxlength="420" placeholder="Indica las condiciones específicas del evento."></textarea>'
@@ -236,6 +236,38 @@ function collectQuoteDetails(d){
  }
  return {values,summary};
 }
+const QUOTE_BILLING_LABELS=Object.freeze({
+ individual_full_invoice:'Particular · pago íntegro en efectivo',
+ individual_reservation:'Particular · reserva con IVA',
+ business_full_invoice:'Empresa · facturación del 100 %'
+});
+function renderQuoteFiscal(){
+ return '<fieldset class="fe-quote-detail-group"><legend>Modalidad fiscal</legend><div class="fe-fields">'
+ +'<label data-fiscal-individual>Modalidad para particulares<select name="quote_fiscal_mode" required><option value="">Selecciona la modalidad</option><option value="individual_full_invoice">Pago íntegro en efectivo</option><option value="individual_reservation">Reserva con IVA</option></select></label>'
+ +'<p class="fe-fiscal-company" data-fiscal-company hidden><strong>Empresa · factura del 100 %</strong><br>Retención profesional de IRPF del 15 % cuando corresponda. Se revisa antes de emitir.</p>'
+ +'<p class="fe-muted fe-fiscal-tip" data-fiscal-tip aria-live="polite"></p></div></fieldset>'
+ +renderQuoteDetails(['Extras, fiscalidad y condiciones'],{omit:['irpf']});
+}
+function syncQuoteFiscal(form){
+ const individual=form.querySelector('[data-fiscal-individual]');if(!individual)return;
+ const company=form.elements.client_type.value==='Empresa',mode=form.elements.quote_fiscal_mode;
+ individual.hidden=company;mode.disabled=company;mode.required=!company;
+ form.querySelector('[data-fiscal-company]').hidden=!company;
+ const tip=form.querySelector('[data-fiscal-tip]');
+ tip.textContent=company?'El 15 % no se descuenta automáticamente: hay que confirmar si procede y su base.'
+  :mode.value==='individual_full_invoice'?'Pagar en efectivo no elimina el IVA. Si el total de la operación llega al límite general de 1.000 €, revisa el método de pago antes de emitir.'
+  :mode.value==='individual_reservation'?'Si la reserva es un anticipo sujeto a IVA, el impuesto se devenga al cobrarla. El resto del servicio mantiene el tratamiento que corresponda.'
+  :'Elige cómo se tramitará este presupuesto particular.';
+}
+function readQuoteBilling(d,spec){
+ const client=String(d.get('client_type')||'');
+ if(client==='Empresa')return {mode:'business_full_invoice',invoicePercent:100,indicativeProfessionalWithholdingPercent:15,withholdingReview:'required'};
+ const mode=String(d.get('quote_fiscal_mode')||'');
+ if(client!=='Particular'||!['individual_full_invoice','individual_reservation'].includes(mode))throw Error('Selecciona la modalidad fiscal del cliente particular.');
+ if(mode==='individual_reservation')return {mode,vatTreatment:'review_advance_and_balance'};
+ const amounts=spec.mode==='alternatives'?spec.lines.map(l=>l.priceCents):[spec.totalCents];
+ return {mode,paymentMethod:'cash',vatTreatment:'review_applicable',cashReview:amounts.some(p=>Number.isSafeInteger(p)&&p>=100000)?'general_limit_reached':amounts.some(p=>p===null)?'amount_pending':'check_full_transaction'};
+}
 function collectRequestServices(d,kind,allowMissingPrices=false){
  const notes=String(d.get('event_description')||'').trim();
  if(kind!=='presupuesto')return {description:notes,count:String(d.get('service_count')||'1')};
@@ -255,7 +287,7 @@ function collectRequestServices(d,kind,allowMissingPrices=false){
  });
  const rawTotal=String(d.get('price')||'').trim(),totalCents=!isAlt&&rawTotal?parseQuoteAmount(rawTotal):null;
  const details=collectQuoteDetails(d),spec={mode,lines,totalCents,details:details.values};
- if(d.get('quote_wizard')==='1')spec.plan=readWizardPlan(d,lines);
+ if(d.get('quote_wizard')==='1'){spec.plan=readWizardPlan(d,lines);spec.billing=readQuoteBilling(d,spec);}
  const description=lines.map((l,i)=>(isAlt?'Opción ':'Servicio ')+(i+1)+': '+(l.service==='custom'?l.detail:l.service+(l.detail?' · '+l.detail:''))+(isAlt?(l.priceCents===null?' · Precio final por calcular':' · Precio final: '+QUOTE_PRICE.format(l.priceCents/100)):''))
   .concat(notes?['Detalles de formación, pases y duración: '+notes]:[]).join('\n');
  if(description.length>5000)throw Error('Acorta los detalles para no superar los 5000 caracteres.');
@@ -267,7 +299,7 @@ function requestNotes(d,services){
  const notes=top.concat([
   (isAlt?'Número de opciones: ':'Número de servicios: ')+services.count,
   'Presentación de precios: '+(s?(isAlt?'Precio final por opción, no se suman':'Un único total'):String(d.get('pricing_style')||'')),
-  'Tipo de cliente: '+String(d.get('client_type')||''),'Comisión: '+String(d.get('commission')||''),
+  'Tipo de cliente: '+String(d.get('client_type')||''),...(s?.billing?['Modalidad fiscal: '+QUOTE_BILLING_LABELS[s.billing.mode]]:[]),'Comisión: '+String(d.get('commission')||''),
   'Sonido: '+String(d.get('sound')||''),'Tarima: '+String(d.get('stage')||''),'Transporte: '+String(d.get('transport')||''),
   ...(!isAlt?['Importe referencia: '+(s?(s.totalCents===null?'':QUOTE_PRICE.format(s.totalCents/100)):String(d.get('price')||''))]:[]),
   ...(s?(services.detailSummary||[]):['Presupuesto anterior: '+String(d.get('quote_number')||''),'Otros datos: '+String(d.get('request_notes')||'')])
@@ -319,7 +351,7 @@ function renderQuoteWizard(){
  +'<fieldset data-wiz-flight class="fe-quote-detail-group" hidden disabled><legend>En avión · ida y vuelta</legend>'+quoteFields(airportInput('flight_from','Aeropuerto de origen')+airportInput('flight_to','Aeropuerto de destino')+'<label>Fecha de ida<input type="date" name="flight_out" required></label><label>Fecha de vuelta<input type="date" name="flight_back" required></label><label>Personas que vuelan<input type="number" min="1" max="40" name="flight_pax" required placeholder="Confirmar viajeros"></label><label>2.ª tarifa más económica, total ida y vuelta (€)<input name="flight_quote" inputmode="decimal" maxlength="10" placeholder="Pendiente de consulta"></label><button type="button" class="fe-alt" data-flight-copy>Copiar consulta para el agente</button><a href="https://www.google.com/travel/flights" target="_blank" rel="noopener noreferrer">Abrir Google Vuelos</a>')+'<p class="fe-muted">Indica fechas que cubran el evento. Al comparar, usa el mismo número de viajeros y el mismo equipaje. La tarifa no se rellena automáticamente.</p></fieldset>')
  +quoteStep(3,quoteFields('<label>¿Cuántos artistas necesitan alojamiento?<input type="number" min="0" max="40" name="lodging_artists" placeholder="0 si no hace falta"></label>')+'<fieldset data-wiz-hotel class="fe-quote-detail-group" hidden disabled><legend>Datos del alojamiento</legend>'+quoteFields('<label>Noches de hotel<input type="number" min="0" max="99" name="quote_nights" placeholder="Por confirmar"></label><label>Importe de alojamiento (€)<input inputmode="decimal" name="quote_hotel" maxlength="10" placeholder="Pendiente de calcular"></label>')+'</fieldset>'+renderQuoteDetails(['Dietas']))
  +quoteStep(4,quoteFields(extras+optionPrices))
- +quoteStep(5,renderQuoteDetails(['Extras, fiscalidad y condiciones']))
+ +quoteStep(5,renderQuoteFiscal())
  +quoteStep(6,'<div class="fe-quote-recap" data-wiz-recap></div><p class="fe-muted">Confirmar guarda un borrador revisado. No genera ni envía el PDF.</p>')
  +'<p class="fe-muted" role="status" id="fe-action-note"></p><div class="fe-quote-actions"><button type="button" class="fe-alt" data-wiz-prev hidden>Anterior</button><button type="button" data-wiz-next>Siguiente</button><button type="submit" hidden>Confirmar</button></div></form>';
 }
@@ -376,6 +408,7 @@ function syncQuoteWizard(form){
   if(visible){const code=QUOTE_SERVICE_CODES[select.value];counts.push(code&&Object.hasOwn(QUOTE_ARTISTS,code)?QUOTE_ARTISTS[code]:null);}
  });
  setQuoteControl(form.querySelector('[data-fe-quote-total]'),!options,false);
+ syncQuoteFiscal(form);
  const tech=form.elements.wizard_tech.value,format=n=>n===null?'formación pendiente':n+' artista'+(n===1?'':'s')+(tech!==''?' · '+(n+Number(tech))+' menús staff orientativos':' · '+n+' menús, sin contar técnicos por confirmar');
  form.querySelector('[data-wiz-staff]').textContent=options?counts.map((n,i)=>'Opción '+(i+1)+': '+format(n)).join(' | '):'Estimación: '+format(counts.includes(null)?null:counts.reduce((a,b)=>a+b,0))+' (revisar si coinciden profesionales).';
  const t=form.elements.transport.value,hasCar=['Coche','Mixto'].includes(t),hasAir=['Avión','Mixto'].includes(t);
@@ -406,7 +439,7 @@ function quoteCostPreview(spec){
  return {items,pending,knownCents:items.reduce((sum,row)=>sum+row.value,0)};
 }
 function quoteSummary(d){
- const spec=collectRequestServices(d,'presupuesto').spec,plan=spec.plan||{},details=spec.details;
+ const spec=collectRequestServices(d,'presupuesto').spec,plan=spec.plan||{},details=spec.details,billing=spec.billing||{};
  const val=k=>String(d.get(k)||'').trim();
  const eur=cents=>cents===null?'Por calcular':QUOTE_PRICE.format(cents/100);
  const pair=(a,b)=>'<dt>'+safe(a)+'</dt><dd>'+safe(b)+'</dd>';
@@ -418,12 +451,12 @@ function quoteSummary(d){
  const ops=costs.items.length?'<dl>'+costs.items.map(r=>pair(r.label,eur(r.value))).join('')+pair('Subtotal de gastos registrados',eur(costs.knownCents))+'</dl>':'<p class="fe-muted">No hay importes de gastos registrados.</p>';
  const routes=(plan.cars||[]).map((car,i)=>pair('Vehículo '+(i+1),car.origin+(car.km===null?' · Km pendientes':' · '+car.km+' km de ida'))).join('');
  const f=plan.flight?pair('Vuelos',plan.flight.from+' → '+plan.flight.to+' · '+plan.flight.out+' / '+plan.flight.back+' · '+plan.flight.pax+' viajeros'):'';
- const extraRows=[['Tipo de cliente',val('client_type')],['Comisión wedding',val('commission')],['Sonido e iluminación',val('sound')],['Tarima',val('stage')],['Descripción de extras',details.extras_text],['IVA',details.vat?'Revisar antes de emitir':'Según modalidad fiscal'],['IRPF',details.irpf?'Revisar antes de emitir':'Según modalidad fiscal'],['Facturación',details.invoice_details],['Condiciones',details.conditions],['Artistas, pases y duración',val('event_description')]];
+ const extraRows=[['Tipo de cliente',val('client_type')],['Comisión wedding',val('commission')],['Sonido e iluminación',val('sound')],['Tarima',val('stage')],['Descripción de extras',details.extras_text],['Modalidad fiscal',QUOTE_BILLING_LABELS[billing.mode]],['IVA',details.vat?'Revisar antes de emitir':billing.mode==='individual_reservation'?'Reserva anticipada; revisar también el resto del servicio':'Según la operación, no el medio de pago'],...(billing.mode==='business_full_invoice'?[['Importe a facturar','100 % del presupuesto'],['IRPF','15 % profesional, cuando proceda y previa revisión']]:[]),['Facturación',details.invoice_details],['Condiciones',details.conditions],['Artistas, pases y duración',val('event_description')]];
  const staff=plan.artistCounts?.length
   ?(spec.mode==='alternatives'?plan.artistCounts.map((n,i)=>'Opción '+(i+1)+': '+(n===null?'por determinar':n)).join(' · '):plan.artistCounts.includes(null)?'Por determinar':String(plan.artistCounts.reduce((a,b)=>a+b,0)))+(plan.technicalCrew!=null?' · Técnicos adicionales: '+plan.technicalCrew:''):'Por determinar';
  return '<div class="fe-quote-review-grid"><div><h4>Datos del evento</h4><dl>'+pair('Cliente',val('client_name'))+pair('Fecha',dateHuman(val('event_date')))+pair('Lugar',val('venue'))+pair('Artistas estimados',staff)+pair('Transporte',plan.transport||'Por determinar')+routes+f+pair('Artistas con alojamiento',plan.lodgingArtists??'Por determinar')+(Number.isInteger(details.nights)?pair('Noches',details.nights):'')+'</dl></div>'
   +'<div><h4>Presupuesto</h4>'+pricing+'<h4>Gastos registrados</h4>'+ops+(costs.pending.length?'<p class="fe-muted">Pendientes: '+safe(costs.pending.join(', '))+'.</p>':'')+'<p class="fe-muted">Los gastos se muestran aparte; no se vuelven a sumar al precio final ni calculan impuestos o comisiones.</p></div>'
-  +'<div class="fe-quote-review-wide"><h4>Datos comerciales y condiciones</h4><dl>'+extraRows.filter(([,v])=>v).map(([k,v])=>pair(k,v)).join('')+'</dl></div></div>';
+  +'<div class="fe-quote-review-wide"><h4>Datos comerciales y condiciones</h4><dl>'+extraRows.filter(([,v])=>v).map(([k,v])=>pair(k,v)).join('')+'</dl>'+(billing.cashReview==='general_limit_reached'?'<p class="fe-fiscal-warning">El total de alguna operación llega a 1.000 €. Revisa el medio de pago antes de emitir; el límite general se aplica al total de la operación.</p>':billing.cashReview==='amount_pending'?'<p class="fe-muted">El importe está pendiente. Comprueba el límite de efectivo cuando se conozca el total.</p>':'')+'</div></div>';
 }
 function quoteWizardStep(form,i){
  form.dataset.step=String(i);
@@ -451,6 +484,7 @@ function validateQuoteStep(form,i){
   if(i===3||i===5){
    const data=new URLSearchParams();for(const control of section.querySelectorAll('input,select,textarea'))if(!control.matches(':disabled')&&control.name)data.set(control.name,control.value);
    collectQuoteDetails(data);
+   if(i===5)collectRequestServices(new FormData(form),'presupuesto');
   }
   if(i===4){
    for(const name of ['price','quote_amount_0','quote_amount_1','quote_amount_2']){
