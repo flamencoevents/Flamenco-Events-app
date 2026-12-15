@@ -105,3 +105,25 @@
 @media(prefers-reduced-motion:reduce){
  .fe-main-panel form[data-fe-request="presupuesto"] select{transition:none}
 }
+
+/* La modalidad y los tres servicios u opciones comparten el formulario existente. */
+.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-mode{grid-column:span 3}
+.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-mode-note{grid-column:span 3;margin:0;align-self:end;padding:0 0 7px}
+.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-picks{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 14px}
+.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-pick{display:grid;align-content:start;gap:7px;min-width:0}
+.fe-main-panel form[data-fe-request="presupuesto"] label[hidden]{display:none}
+.fe-main-panel .fe-quote-summary{padding-left:22px;line-height:1.55;margin:9px 0}
+@media(max-width:720px){
+ .fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-mode,.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-mode-note{grid-column:1/-1}
+ .fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-mode-note{padding:0}
+}
+@media(max-width:540px){
+ .fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-picks{grid-template-columns:minmax(0,1fr);gap:8px}
+}
+
+.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-detail-group{
+ grid-column:1/-1;min-inline-size:0;margin:0;padding:8px 10px 10px;
+ border:1px solid #e6d6c3;border-radius:8px;background:rgba(255,255,255,.48);
+}
+.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-detail-group legend{font-weight:650;font-size:13px;color:#684725;padding:0 6px}
+.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-detail-wide{grid-column:1/-1}
