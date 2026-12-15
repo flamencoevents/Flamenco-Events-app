@@ -44,3 +44,35 @@ test('reviewing the drafted quote does not create it or request a PDF until conf
   assert.deepEqual(calls,['commercial_preview','commercial_create','commercial_pdf']);
   assert.match(out.textContent,/Canva está preparando el PDF/);
 });
+test('staff.html saves on Enter, focuses the draft, confirms and opens its PDF without WhatsApp',async()=>{
+ const {JSDOM}=require('jsdom');
+ const dom=new JSDOM(fs.readFileSync('staff.html','utf8'),{url:'https://fixture.invalid',runScripts:'outside-only'});
+ const w=dom.window,d=w.document;
+ try{
+  Object.defineProperty(w,'crypto',{value:require('node:crypto').webcrypto});w.TextEncoder=TextEncoder;
+  const operations=[],saved=[],key='X26-P900001-v1';
+  const row={source_key:key,quote_number:'X26-P900001',revision:1,is_test:true,reminder_status:'NO_PROGRAMADO',commercial_status:'ENVIADO',client_label:'PRUEBA ficticia'};
+  const db={from(table){let record;const q={select:()=>q,in:()=>q,order:()=>q,limit:()=>q,eq:()=>q,
+    insert(r){record=r;return q;},async single(){saved.push(record);return {data:record};},async maybeSingle(){return {data:row};},
+    then(resolve){resolve({data:[]});}};return q;},
+    functions:{invoke:async(_, {body})=>{
+     operations.push(body.operation);
+     if(body.operation==='commercial_preview')return {data:{state:'preview',ticket:'fixture',total:321}};
+     if(body.operation==='commercial_create')return {data:{state:'registered',source_key:key,quote_number:'X26-P900001',version:1}};
+     return {data:{state:'ready',source_key:key,file_id:'fixture_file'}};
+    }}};
+  w.eval(source);w.FECommercialDashboard.init(db);await w.FECommercialDashboard.load({id:'fixture-actor'},'sales');
+  d.querySelector('[data-fe-section="presupuesto"]').click();
+  const form=d.querySelector('[data-fe-request="presupuesto"]');
+  for(const [field,value] of Object.entries({client_name:'PRUEBA ficticia',venue:'Lugar ficticio',event_description:'Servicio ficticio',event_date:'2031-05-03'}))form.elements[field].value=value;
+  form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  for(let n=0;n<50&&!d.querySelector('[data-direct-quote]');n++)await new Promise(r=>setTimeout(r,10));
+  const review=d.querySelector('[data-direct-quote]');assert.equal(saved.length,1);assert.equal(saved[0].direct_pdf,true);
+  assert.equal(d.activeElement,review);assert.equal(operations.length,0);
+  review.click();await new Promise(setImmediate);review.click();await new Promise(setImmediate);
+  assert.deepEqual(operations,['commercial_preview','commercial_create','commercial_pdf']);
+  assert.equal(review.closest('article').querySelector('a').href,'https://drive.google.com/uc?export=download&id=fixture_file');
+  d.querySelector('[data-fe-section="enviados"]').click();
+  assert.match(d.querySelector('#fe-commercial-dashboard').textContent,/Aviso no programado/);
+ }finally{dom.window.close();}
+});

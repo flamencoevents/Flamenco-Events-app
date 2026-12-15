@@ -5,7 +5,7 @@ const clean=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':
 const day=v=>v?new Date(v).toLocaleDateString('es-ES',{timeZone:'Europe/Madrid'}):'—';
 const moneyless=(v)=>String(v||'').slice(0,100);
 function stats(rows){
- const today=new Date(),opened=rows.filter(x=>x.commercial_status==='ENVIADO');
+ const today=new Date(),opened=rows.filter(x=>x.commercial_status==='ENVIADO'&&x.reminder_status!=='NO_PROGRAMADO');
  return {open:opened.length,closed:rows.filter(x=>x.commercial_status==='CERRADO').length,
    expired:opened.filter(x=>x.expires_at&&new Date(x.expires_at)<=today&&x.reminder_status!=='EVENTO_PASADO').length,
    toCall:opened.filter(x=>x.reminder_status==='ENVIADO_A_AZAHARA').length};

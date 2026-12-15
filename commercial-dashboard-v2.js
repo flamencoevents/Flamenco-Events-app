@@ -219,7 +219,7 @@ function renderSent(){
    const d=q.commercial_quote_decisions;
    const options=['Enviado','Confirmado','Rechazado'].map(value=>'<option'+(d?.decision===value?' selected':'')+'>'+value+'</option>').join('');
    return '<article class="fe-card"><h3>'+safe(q.client_label)+'</h3><p>'+safe(q.venue)+' · '+dateHuman(q.event_date)+'</p><p>Presupuesto '+safe(q.quote_number)+' v'+safe(q.revision)+(q.is_test?' (PRUEBA)':'')+' · '+dateHuman(q.sent_at?.slice(0,10))+'</p>'+
-     '<p>Seguimiento de origen: '+safe(q.commercial_status)+' · '+safe(q.reminder_status==='NO_PROGRAMADO'?'Aviso no programado':q.reminder_status)+(q.expires_at?' · Vence '+dateHuman(q.expires_at.slice(0,10)):'')+'</p>'+docLink(q.pdf_url,'Consultar presupuesto')+
+     '<p>'+ (q.reminder_status==='NO_PROGRAMADO'?'PDF generado en Comercial':'Seguimiento de origen: '+safe(q.commercial_status))+' · '+safe(q.reminder_status==='NO_PROGRAMADO'?'Aviso no programado':q.reminder_status)+(q.expires_at?' · Vence '+dateHuman(q.expires_at.slice(0,10)):'')+'</p>'+docLink(q.pdf_url,'Consultar presupuesto')+
      '<label>Decisión comercial<select data-quote-decision="'+safe(q.source_key)+'"><option disabled'+(d?'':' selected')+'>Sin registrar</option>'+options+'</select></label>'+
      (d?.decision==='Confirmado'?quoteDraft(q.source_key,d):'')+'<p role="status" data-quote-feedback></p></article>';
  }).join('')+(rows.length?'':'<p>No constan presupuestos en seguimiento.</p>')+'</div>';
@@ -382,6 +382,7 @@ if(panelKey===key){panel.open=true;const msg=panel.querySelector('.fe-upload-fee
 return
 }
 if(form.dataset.feRequest){const direct=form.dataset.feRequest==='presupuesto'&&e.submitter?.value!=='whatsapp';const d=new FormData(form);const record={kind:form.dataset.feRequest,client_name:String(d.get('client_name')||'').trim(),venue:String(d.get('venue')||'').trim(),event_date:d.get('event_date')||null,event_description:String(d.get('event_description')||'').trim(),request_notes:['Número de servicios: '+String(d.get('service_count')||'1'),'Presentación de precios: '+String(d.get('pricing_style')||''),'Tipo de cliente: '+String(d.get('client_type')||''),'Comisión: '+String(d.get('commission')||''),'Sonido: '+String(d.get('sound')||''),'Tarima: '+String(d.get('stage')||''),'Transporte: '+String(d.get('transport')||''),'Importe referencia: '+String(d.get('price')||''),'Presupuesto anterior: '+String(d.get('quote_number')||''),'Otros datos: '+String(d.get('request_notes')||'')].join('\n').slice(0,3000),created_by:actor.id};if(direct){
+ if(!record.event_date)throw Error('Indica la fecha del evento para revisar este presupuesto.');
  const storageKey='fe-direct-request-'+actor.id,signature=JSON.stringify(record);
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(signature))),b=>b.toString(16).padStart(2,'0')).join('');
  let pending=JSON.parse(sessionStorage.getItem(storageKey)||'null');
@@ -397,7 +398,7 @@ if(form.dataset.feRequest){const direct=form.dataset.feRequest==='presupuesto'&&
  }
  requests=[saved,...requests.filter(x=>x.id!==saved.id)];sessionStorage.removeItem(storageKey);render();
  const note=el('fe-action-note');if(note)note.textContent='Solicitud guardada. Revisa el presupuesto antes de confirmar el PDF.';
- Array.from(host.querySelectorAll('[data-direct-quote]')).find(button=>button.dataset.directQuote===saved.id)?.focus();return;
+ Array.from(el('fe-commercial-dashboard').querySelectorAll('[data-direct-quote]')).find(button=>button.dataset.directQuote===saved.id)?.focus();return;
 }
 const result=await database.from('commercial_document_requests').insert(record).select('*').single();if(result.error)throw result.error;requests.unshift(result.data);render();const n=el('fe-action-note');if(n)n.textContent='Solicitud guardada. Abre WhatsApp desde la ficha, selecciona el grupo y envía el mensaje. Ningún documento se ha enviado automáticamente.';return}
 if(form.dataset.feEvent){const id=form.dataset.feEvent,ev=clientEvents.find(x=>x.id===id);if(!ev)return;const d=new FormData(form);const fields={};for(const k of ['repertoire','wardrobe','schedule_notes','onsite_contact'])fields[k]=String(d.get(k)||'').trim();const result=await database.from('events').update(fields).eq('id',id).select('id,repertoire,wardrobe,schedule_notes,onsite_contact').single();if(result.error)throw result.error;Object.assign(ev,result.data);render();const n=el('fe-update-feedback');if(n)n.textContent='Cambios guardados correctamente. Revisa los datos antes de comunicárselos al cliente.'}}

@@ -120,3 +120,26 @@ test('direct PDF indexes the signed issued version on demand with no acceptance 
  assert.equal(e.tables.fe_quote_followups[0].reminder_status,'NO_PROGRAMADO');
  assert.equal(e.tables.accepted_quote_terms.length,0);
 });
+test('direct intake signs saved request data, separates price review from registration and checks roles',async()=>{
+ const documentId='00000000-0000-4000-8000-000000000021',ticket='00000000-0000-4000-8000-000000000022';
+ const row={id:documentId,kind:'presupuesto',direct_pdf:true,client_name:'PRUEBA ficticia',venue:'Recinto ficticio',event_date:'2031-04-25',event_description:'Formación ficticia',request_notes:'Sin extras'};
+ const operations=[];
+ const e=env({pdfDeploymentId:'fixture_deployment_for_tests',scriptResponses:req=>{
+  operations.push(req.operation);
+  assert.match(req.text,/Formación ficticia/);
+  assert.doesNotMatch(req.text,/texto inyectado/);
+  assert.match(req.input_hash,/^[a-f0-9]{64}$/);
+  if(req.operation==='commercial_preview')return {state:'preview',ticket,client:row.client_name,venue:row.venue,date:row.event_date,service:'Formación',description:'Ficticia',total:321,terms:'Prueba'};
+  assert.equal(req.ticket,ticket);return {state:'registered',source_key:'X26-P900001-v1',quote_number:'X26-P900001',version:1};
+ }});
+ e.tables.commercial_document_requests=[row];
+ const preview={operation:'commercial_preview',document_id:documentId,text:'texto inyectado'};
+ assert.equal((await e.request('quote-bridge',preview)).status,200);assert.deepEqual(operations,['commercial_preview']);
+ assert.equal((await e.request('quote-bridge',{operation:'commercial_create',document_id:documentId})).status,422);
+ assert.equal((await e.request('quote-bridge',{operation:'commercial_create',document_id:documentId,ticket})).status,200);
+ row.direct_pdf=false;assert.equal((await e.request('quote-bridge',preview)).status,409);
+ assert.equal(e.tables.accepted_quote_terms.length,0);
+ for(const [role,auth,status] of [['client',true,403],['sales',false,401]]){
+  const denied=env({actorRole:role});assert.equal((await denied.request('quote-bridge',preview,{auth})).status,status);assert.equal(denied.network.length,0);
+ }
+});
