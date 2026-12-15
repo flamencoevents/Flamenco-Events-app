@@ -777,11 +777,37 @@ async function handleQuoteWizardClick(e){
 }
 
 function renderRequest(kind){if(kind==='presupuesto')return renderQuoteWizard();return '<h2>Nuevo '+(kind==='presupuesto'?'presupuesto':'contrato')+'</h2>'+(kind==='contrato'?'<div class="fe-status"><b>Continúa la solicitud en WhatsApp.</b> Guarda aquí los datos y abre WhatsApp desde la ficha. Selecciona el grupo «PRESUPUESTOS SOLICITADOS AUTOM.» y envía el mensaje. El sistema existente interpreta /presupuesto, pide aclaraciones y espera /confirmar antes de generar Canva. La web no envía mensajes por sí sola. Las solicitudes de contrato siguen requiriendo revisión comercial: el bot no tiene una orden /contrato confirmada.</div>':'')+'<form class="fe-card" data-fe-request="'+kind+'"><label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Establecimiento o localidad"></label><label>Fecha del evento<input type="date" name="event_date"></label>'+(kind==='presupuesto'?renderQuoteServices():'<label>Servicio, artistas, pases y duración<textarea name="event_description" required maxlength="5000" placeholder="Formación exacta; si son varios servicios, importes separados o total único."></textarea></label>')+'<div class="fe-fields">'+(kind==='contrato'?'<label>Número de servicios<input name="service_count" type="number" min="1" max="12" value="1" required></label><label>Presentación de precios<select name="pricing_style"><option>Un único total</option><option>Separados por servicio</option><option>Por determinar</option></select></label>':'')+'<label>Tipo de cliente<select name="client_type"><option>Particular</option><option>Empresa</option></select></label><label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label>Transporte<select name="transport"><option>Coche</option><option>Avión</option>'+(kind==='presupuesto'?'<option>Mixto</option>':'')+'<option>Por determinar</option></select></label>'+(kind==='presupuesto'?'<label data-fe-quote-total>Precio final conjunto (€)<input name="price" inputmode="decimal" maxlength="10" placeholder="Pendiente de calcular"></label>':'<label>Importe acordado o referencia<input name="price" placeholder="Por calcular"></label><label>Número de presupuesto anterior (contratos)<input name="quote_number" placeholder="Si ya existe"></label>')+'</div>'+(kind==='presupuesto'?renderQuoteDetails():'<label>Desplazamientos, noches, dietas, extras, IVA / IRPF y condiciones<textarea name="request_notes" maxlength="3000" placeholder="Km, coches, gasolina, avión, hotel, dietas, peajes, comisión, detalles de factura..."></textarea></label>')+'<button type="submit">'+(kind==='presupuesto'?'Guardar solicitud':'Guardar y preparar WhatsApp')+'</button></form><h3>Solicitudes registradas</h3><p id="fe-action-note" role="status"></p><div class="fe-list">'+requests.filter(x=>x.kind===kind).map(renderSavedRequest).join('')+'</div>'}
+// Receipt annotations on existing test drafts are presentation-only. Never use them
+// to set an official status, initiate a delivery, or schedule a reminder.
+const INTERNAL_PILOT_PDF_PREFIX='FE_INTERNAL_PILOT_PDF_V1 ';
+function internalPilotPdf(r){
+ if(r?.kind!=='presupuesto'||!/^prueba(?:\s|$)/i.test(String(r.client_name||'').trim())||!quoteSpecRecord(r)?.plan)return null;
+ const matches=String(r.request_notes||'').split('\n').filter(l=>l.startsWith(INTERNAL_PILOT_PDF_PREFIX));
+ if(matches.length!==1)return null;
+ try{
+  const x=JSON.parse(matches[0].slice(INTERNAL_PILOT_PDF_PREFIX.length));
+  if(!x||!QUOTE_UUID.test(String(x.draft_id||''))||x.draft_id!==r.id||
+     typeof x.file_id!=='string'||!/^[A-Za-z0-9_-]{20,100}$/.test(x.file_id)||
+     typeof x.sha256!=='string'||!/^[0-9a-f]{64}$/.test(x.sha256)||
+     x.internal_delivery!=='received'||!Number.isSafeInteger(x.total_cents)||x.total_cents<=0||x.total_cents>1000000000)return null;
+  return {url:'https://drive.google.com/file/d/'+x.file_id+'/view',totalCents:x.total_cents};
+ }catch{return null;}
+}
+function renderInternalPilotPdfs(rows){
+ const used=new Set();
+ const html=rows.map(r=>{
+  const pdf=internalPilotPdf(r);if(!pdf||used.has(pdf.url))return '';used.add(pdf.url);
+  return '<article class="fe-card"><h4>'+safe(r.client_name)+'</h4><p>'+safe(r.venue)+' · '+dateHuman(r.event_date)+'</p>'
+   +'<p><span class="fe-badge">Prueba interna · Copia recibida en WhatsApp</span></p>'
+   +'<p>Importe de prueba: '+safe(QUOTE_PRICE.format(pdf.totalCents/100))+'</p>'+docLink(pdf.url,'Abrir PDF de prueba')+'</article>';
+ }).join('');
+ return html?'<section aria-labelledby="fe-internal-pilots-title"><h3 id="fe-internal-pilots-title">Pruebas internas</h3><div class="fe-list">'+html+'</div></section>':'';
+}
 function renderSent(){
 const arr=quotes.filter(x=>x.commercial_status==='ENVIADO'&&!x.is_test);
 let html='<h2>Presupuestos enviados · No cerrados</h2><p class="fe-muted">Se muestran únicamente los presupuestos registrados como ENVIADO en el seguimiento comercial. La ausencia de una fila no equivale a que un presupuesto esté cerrado.</p><div class="fe-list">';
 for(const x of arr){html+='<article class="fe-card"><h3>'+safe(x.client_label||'Cliente por identificar')+'</h3><p>'+safe(x.venue||'Lugar pendiente')+' · '+dateHuman(x.event_date)+'</p><p>Presupuesto '+safe(x.quote_number||'—')+' · Enviado: '+dateHuman(x.sent_at?.slice(0,10))+'</p><p>'+safe(x.reminder_status||'Sin aviso')+(x.expires_at?' · Vence '+dateHuman(x.expires_at.slice(0,10)):'')+'</p>'+docLink(x.pdf_url,'Consultar presupuesto')+'</article>'}
-return html+(arr.length?'':'<p>No constan presupuestos abiertos sincronizados en el seguimiento comercial.</p>')+'</div>'}
+return html+(arr.length?'':'<p>No constan presupuestos abiertos sincronizados en el seguimiento comercial.</p>')+'</div>'+renderInternalPilotPdfs(requests)}
 const bodasReviewUrl='https://www.bodas.net/musica/flamenco-events--e122203/opiniones';
 const googleReviewKey='fe-google-review-url';
 function reviewMarkup(event,contact={},historical=false){

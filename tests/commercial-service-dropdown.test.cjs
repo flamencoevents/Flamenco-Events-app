@@ -4,8 +4,8 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('commercial-dashboard-v2.js','utf8');
 const staff=fs.readFileSync('staff.html','utf8');
-const ctx={window:{}};
-vm.runInNewContext(source.replace('})(window);','root.check={renderRequest,collectRequestServices,formatRequest,requestNotes,quoteSpecRecord,usesLegacyQuote,renderSavedRequest,quoteSummary,quoteCostPreview,setRates:(owner,prices)=>{quoteDraftOwner=owner;quoteRates={owner,status:"ready",items:new Map(prices)}},persistQuoteRequest,mockDb:db=>{database=db}};})(window);'),ctx);
+const ctx={window:{},URL};
+vm.runInNewContext(source.replace('})(window);','root.check={renderRequest,internalPilotPdf,renderInternalPilotPdfs,collectRequestServices,formatRequest,requestNotes,quoteSpecRecord,usesLegacyQuote,renderSavedRequest,quoteSummary,quoteCostPreview,setRates:(owner,prices)=>{quoteDraftOwner=owner;quoteRates={owner,status:"ready",items:new Map(prices)}},persistQuoteRequest,mockDb:db=>{database=db}};})(window);'),ctx);
 const api=ctx.window.check;
 const form=(data)=>new URLSearchParams(data);
 const saved=(data)=>{
@@ -26,7 +26,7 @@ test('quote shows three service/option slots, 14 labels, and separate logistics 
  assert.equal((html.match(/name="transport"/g)||[]).length,1);
  assert.equal((html.match(/name="commission"/g)||[]).length,1);
  assert.doesNotMatch(html,/Número de presupuesto anterior/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-total-ficha/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-prueba-listado/);
  assert.doesNotMatch(html,/car_rate_|car_fuel_|name="quote_fuel"|Geoportal/);
  assert.match(html,/0,16 €\/km/);
 });
@@ -260,4 +260,23 @@ test('saved receipt shows the same indicative total from preserved inputs, never
  const alternatives=saved({quote_wizard:'1',quote_mode:'alternatives',catalog_service:'Cuadro de baile Suite Flamenca II',catalog_second:'Dúo Son del Alma',quote_fiscal_mode:'individual_reservation'});
  assert.match(api.renderSavedRequest(alternatives),/Opción 1 · Total del presupuesto/);
  assert.match(api.renderSavedRequest(alternatives),/Opción 2 · Total del presupuesto/);
+});
+
+test('verified pilot annotation shows the same private PDF in a separate section only',()=>{
+ const r=saved({quote_wizard:'1',catalog_service:'Trío Son del Alma',quote_fiscal_mode:'individual_reservation'});r.client_name='Prueba de interfaz';
+ r.id='11111111-1111-4111-8111-111111111111';
+ const marker={draft_id:r.id,file_id:'FixtureDoNotUse00000000001',sha256:'a'.repeat(64),internal_delivery:'received',total_cents:147257};
+ const withMarker=x=>({...r,request_notes:r.request_notes+'\nFE_INTERNAL_PILOT_PDF_V1 '+JSON.stringify(x)});
+ const row=withMarker(marker);
+ const view=api.renderInternalPilotPdfs([row,row]);
+ assert.match(view,/Pruebas internas/);
+ assert.match(view,/Copia recibida en WhatsApp/);
+ assert.match(view,/1472,57/);
+ assert.equal((view.match(/Abrir PDF de prueba/g)||[]).length,1);
+ assert.match(view,/https:\/\/drive\.google\.com\/file\/d\/FixtureDoNotUse00000000001\/view/);
+ assert.equal(api.internalPilotPdf({...row,client_name:'Cliente real'}),null);
+ assert.equal(api.internalPilotPdf(withMarker({...marker,draft_id:'otro'})),null);
+ assert.equal(api.internalPilotPdf(withMarker({...marker,file_id:'javascript:alert(1)'})),null);
+ assert.equal(api.internalPilotPdf({...row,request_notes:row.request_notes+'\nFE_INTERNAL_PILOT_PDF_V1 {}'}),null);
+ assert.equal(api.renderInternalPilotPdfs([r]),'');
 });
