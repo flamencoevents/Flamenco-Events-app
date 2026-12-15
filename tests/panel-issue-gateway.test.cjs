@@ -13,6 +13,7 @@ const fakeId=randomUUID(),staff=randomUUID(),req=randomUUID(),hash='a'.repeat(64
 const row={draft_id:fakeId,staff_id:staff,request_id:req,state:'prepared',snapshot:{id:fakeId,created_by:staff}};
 const db={rpc:async(_,q)=>{
  if(q.p_request!==req||q.p_staff!==staff)return {data:null};
+ if(q.p_cmd==='prepare')row.snapshot={...q.p_data.form,id:fakeId,created_by:staff};
  if(q.p_cmd==='review')Object.assign(row,{state:'reviewed',review_hash:q.p_data.review_hash,reviewed_total_cents:q.p_data.approved_total_cents,review_expires_at:q.p_data.expires_at});
  if(q.p_cmd==='claim'){if(row.state!=='reviewed')return {data:null};row.state='issuing';}
  if(q.p_cmd==='finish'){row.state=q.p_data.state;row.receipt=q.p_data.receipt;}
@@ -46,6 +47,9 @@ const review={operation:'commercial_issue_review',request_id:req,form};
  a.equal((await api.handlePanelIssue(db,staff,cap,false)).enabled,false);
  flag='true';a.equal((await api.handlePanelIssue(db,staff,cap,true)).enabled,false);
  await a.rejects(()=>api.handlePanelIssue(db,staff,review,true),/no están activadas/);
+ const noisy={...review,form:{...form,event_description:String.fromCharCode(92).repeat(2400)}};
+ await a.rejects(()=>api.handlePanelIssue(db,staff,noisy,false),/no caben en la solicitud/);
+ a.equal(outs,0);a.equal(readCalls,0);a.equal(row.state,'prepared');
  const rec=await api.handlePanelIssue(db,staff,review,false);a.equal(rec.reviewed_total_cents,12345);a.equal(outs,0);
  const confirm={operation:'commercial_issue_quote',request_id:req,reviewed_total_cents:12345,confirmation_ticket:rec.confirmation_ticket,authorize:true,authorize_internal_copy:true};
  await a.rejects(()=>api.handlePanelIssue(db,foreign,confirm,false),/propia/);
