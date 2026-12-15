@@ -18,7 +18,7 @@ const subpages={
  'marketing.html':[
   ['marketing.html#prospeccion','Prospección'],['marketing.html#sectores','Sectores'],
   ['marketing.html#campanas','Campañas'],['marketing.html#plan-marketing','Plan y tareas'],
-  ['marketing-venues.html','Espacios prioritarios'],['marketing-planners.html','Wedding planners']
+  ['marketing-venues.html','Espacios prioritarios'],['marketing-planners.html','Wedding planners'],['marketing-metrics.html','Indicadores']
  ],
  'staff.html':[
   ['staff.html#inicio','Inicio · Calendario'],['staff.html#fechas','Fechas cerradas'],
@@ -30,7 +30,7 @@ const subpages={
 };
 const mapKeys={'admin.html':'administracion','marketing.html':'marketing','staff.html':'comercial','rrhh.html':'rrhh'};
 const names={'admin.html':'Administración','marketing.html':'Marketing','staff.html':'Comercial','rrhh.html':'RR. HH.'};
-const mktPages=['marketing.html','marketing-venues.html','marketing-planners.html','marketing-task.html'];
+const mktPages=['marketing.html','marketing-venues.html','marketing-planners.html','marketing-task.html','marketing-metrics.html'];
 const section=mktPages.includes(pathname)?'marketing.html':pathname==='balances.html'?'admin.html':adminPages.includes(pathname)?pathname:'staff.html';
 let syncEpoch=0;
 function link(href,label,active){
