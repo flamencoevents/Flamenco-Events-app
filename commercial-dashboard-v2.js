@@ -38,7 +38,7 @@ window.addEventListener('pagehide',saveOpenQuoteDraft);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveOpenQuoteDraft();});openSection();
 }
 function visible(mark){for(const b of el('fe-commercial-main-nav').querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.feSection===mark?'page':'false')}
-function show(section){active=section;visible(section);el('fe-commercial-main-nav').hidden=section==='presupuesto';el('fe-commercial-dashboard').hidden=false;el('fe-old-extras').hidden=section!=='otras';render();if(section==='presupuesto')void loadQuoteRates();}
+function show(section){active=section;visible(section);el('fe-commercial-main-nav').hidden=section==='presupuesto';el('fe-commercial-dashboard').hidden=false;el('fe-old-extras').hidden=section!=='otras';render();if(section==='presupuesto')void loadQuoteRates({retry:true});}
 function validClosed(row){return row.event_date&&/^20\d{2}-\d{2}-\d{2}$/.test(row.event_date)}
 function allClosedInYear(yr){return closed.filter(x=>Number(x.year)===yr&&validClosed(x)).sort((a,b)=>String(a.event_date).localeCompare(String(b.event_date)))}
 function dateHuman(s){if(!s)return 'Sin fecha';const p=s.split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:s}
@@ -202,7 +202,7 @@ function renderQuoteServices(){
    +'<label data-quote-subproduct="'+i+'" hidden>Subproducto<select name="'+name+'" disabled><option value="">Selecciona el subproducto</option></select></label>'
    +'<label data-fe-quote-detail="'+i+'" hidden>Detalle<input name="quote_detail_'+i+'" maxlength="220" disabled placeholder="Formación, pases u otros detalles"></label>'
    +'<label data-fe-quote-price="'+i+'" hidden>Precio final opción '+(i+1)+' (€)<input name="quote_amount_'+i+'" inputmode="decimal" maxlength="10" disabled placeholder="Ej. 1250,50"></label></div>').join('')+'</div>'
-  +'<label>Artistas, pases y duración<textarea name="event_description" maxlength="3800" placeholder="Indica los detalles comunes de la actuación."></textarea></label><div class="fe-muted" data-quote-formation aria-live="polite" hidden><strong>Formación artística</strong><ul class="fe-quote-summary"></ul></div>';
+  +'<label>Artistas, pases y duración<textarea name="event_description" maxlength="3800" placeholder="Indica los detalles comunes de la actuación."></textarea></label><div class="fe-muted" data-quote-formation aria-live="polite" hidden><strong>Formación artística</strong><ul class="fe-quote-summary"></ul><button type="button" class="fe-alt" data-quote-retry-rates hidden>Volver a consultar precios</button></div>';
 }
 function setQuoteControl(label,enabled,required){
  if(!label)return;label.hidden=!enabled;
@@ -382,7 +382,7 @@ function quoteVehicle(i){
 function quoteFields(html){return '<div class="fe-fields">'+html+'</div>';}
 function renderQuoteWizard(){
  const markup=renderQuoteServices();
- const product=markup.slice(markup.indexOf('<div class="fe-quote-picks">')).replace(/<label data-fe-quote-price="(\d)"[\s\S]*?<\/label>/g,(_,i)=>'<p class="fe-muted fe-quote-base" data-quote-base="'+i+'" hidden></p>');
+ const product=markup.slice(markup.indexOf('<div class="fe-quote-picks">')).replace(/<label data-fe-quote-price="\d"[\s\S]*?<\/label>/g,'');
  const optionPrices=QUOTE_PICKERS.map((_,i)=>'<label data-fe-quote-price="'+i+'" hidden>Precio final opción '+(i+1)+' (€)<input name="quote_amount_'+i+'" inputmode="decimal" maxlength="10" disabled placeholder="Pendiente de calcular"></label>').join('');
  const staff='<p class="fe-muted" data-wiz-staff aria-live="polite">Selecciona los productos para estimar la formación.</p>';
  const extras=renderQuoteClientType()+'<label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label data-fe-quote-total>Precio final conjunto (€)<input name="price" inputmode="decimal" maxlength="10" placeholder="Pendiente de calcular"></label>';
@@ -533,10 +533,12 @@ function quoteBaseLabel(code){
  if(cents!==null)return 'Base de catálogo: '+QUOTE_PRICE.format(cents/100);
  return quoteRates.status==='loading'?'Consultando base de catálogo…':'Base de catálogo pendiente de conexión';
 }
-async function loadQuoteRates(){
+async function loadQuoteRates({retry=false}={}){
  const owner=quoteDraftOwner;
- if(!owner||!database?.functions?.invoke||active!=='presupuesto'||quoteRates.owner===owner&&quoteRates.status!=='idle')return;
+ if(!owner||!database?.functions?.invoke||active!=='presupuesto'||quoteRates.owner===owner&&(quoteRates.status==='loading'||quoteRates.status==='ready'||quoteRates.status==='unavailable'&&!retry))return;
  const query={owner,status:'loading',items:new Map()};quoteRates=query;
+ const open=el('fe-commercial-dashboard')?.querySelector('[data-quote-wizard]');
+ if(open)syncQuoteWizard(open);
  try{
   const ret=await database.functions.invoke('quote-bridge',{body:{operation:'commercial_services'}});
   if(quoteRates!==query||quoteDraftOwner!==owner)return;
@@ -570,10 +572,10 @@ function syncQuoteWizard(form){
   const family=parent.value,hasFamily=visible&&Object.hasOwn(QUOTE_PRODUCT_FAMILIES,family);
   fillQuoteVariants(select,family);
   const selected=hasFamily&&!!select.value;
-  if(selected){const composition=QUOTE_FORMATION[QUOTE_SERVICE_CODES[select.value]];
-   if(composition)formations.push((options?'Opción ':'Servicio ')+(i+1)+' · '+select.value+': '+composition);
+  if(selected){
+   const code=QUOTE_SERVICE_CODES[select.value],composition=QUOTE_FORMATION[code];
+   if(composition||select.value==='custom')formations.push((options?'Opción ':'Servicio ')+(i+1)+' · '+(code?select.value+': '+composition:'Formación a medida')+' · '+quoteBaseLabel(code));
   }
-  const base=slot.querySelector('[data-quote-base]');if(base){base.hidden=!selected;base.textContent=selected?quoteBaseLabel(QUOTE_SERVICE_CODES[select.value]):'';}
   slot.hidden=!visible;parent.disabled=!visible;parent.required=visible;select.disabled=!hasFamily;select.required=hasFamily;
   slot.querySelector('[data-quote-subproduct]').hidden=!hasFamily;
   form.querySelector('[data-fe-quote-pick-label="'+i+'"]').textContent='Producto · '+(options?'opción ':'servicio ')+(i+1);
@@ -584,6 +586,7 @@ function syncQuoteWizard(form){
  const formation=form.querySelector('[data-quote-formation]');
  if(formation){
   const list=formation.querySelector('ul');formation.hidden=formations.length===0;
+  const retry=formation.querySelector('[data-quote-retry-rates]');if(retry)retry.hidden=quoteRates.status!=='unavailable';
   const previous=Array.from(list.children,node=>node.textContent);
   if(previous.length!==formations.length||previous.some((value,i)=>value!==formations[i]))list.replaceChildren(...formations.map(value=>{const li=document.createElement('li');li.textContent=value;return li;}));
  }
@@ -760,6 +763,7 @@ function validateQuoteStep(form,i){
  return true;
 }
 async function handleQuoteWizardClick(e){
+ if(e.target.closest('[data-quote-retry-rates]')){void loadQuoteRates({retry:true});return;}
  const leave=e.target.closest('[data-wiz-leave]');
  if(leave){const draft=root.document.querySelector('[data-quote-wizard][data-dirty="1"]');if(draft){if(!root.confirm('¿Volver al panel y descartar este borrador?')){e.preventDefault();return;}draft.removeAttribute('data-dirty');quoteClosed(quoteDraftOwner,draft.dataset.quoteId,true);clearQuoteDraft(quoteDraftOwner,draft.dataset.quoteId);}return;}
  const jump=e.target.closest('[data-quote-jump]');
