@@ -68,9 +68,9 @@ select public._test_assert(
 select public._test_assert((select commercial_status='CERRADO' and contract_requested_at is not null and generated_at is null and expires_at='2020-04-04T19:30Z'::timestamptz from public.fe_quote_followups where source_key='10000-v1'),'legacy unchanged');
 set role service_role;
 select public.register_generated_quote_followup(n,1,'https://drive.google.com/file/d/test_'||n||'/view','Fake',null,'Example',n='20006',t::timestamptz) from
-(values ('20001','2026-03-20T20:30Z'),('20002','2026-10-17T19:30Z'),('20003','2020-03-20T20:30Z'),('20004','2020-03-20T20:30Z'),('20005','2020-03-20T20:30Z'),('20006','2020-03-20T20:30Z')) f(n,t);
+(values ('20001','2026-03-20T20:30Z'),('20002','2026-10-17T19:30Z'),('20003','2020-03-20T20:30Z'),('20004','2020-03-20T20:30Z'),('20005','2020-03-20T20:30Z'),('20006','2020-03-20T20:30Z'),('20007','2020-03-20T20:30Z')) f(n,t);
 reset role;
-select public._test_assert((select count(*)=6 and bool_and(sent_at is null and commercial_status='PENDIENTE_ENVIO' and generated_at is not null) from public.fe_quote_followups where quote_number like '2%'),'pending is un-sent');
+select public._test_assert((select count(*)=7 and bool_and(sent_at is null and commercial_status='PENDIENTE_ENVIO' and generated_at is not null) from public.fe_quote_followups where quote_number like '2%'),'pending is un-sent');
 select public._test_assert((select expires_at='2026-04-04T19:30Z'::timestamptz from public.fe_quote_followups where source_key='20001-v1'),'spring Madrid 15 calendar days');
 select public._test_assert((select expires_at='2026-11-01T20:30Z'::timestamptz from public.fe_quote_followups where source_key='20002-v1'),'fall Madrid 15 calendar days');
 set request.jwt.claim.sub='10000000-0000-4000-8000-000000000002';
@@ -83,7 +83,7 @@ end$$;
 reset role;
 set request.jwt.claim.sub='10000000-0000-4000-8000-000000000001';
 set role authenticated;
-select public.set_commercial_quote_status(n||'-v1','PENDIENTE_ENVIO','ENVIADO') from (values ('20003'),('20004'),('20005')) s(n);
+select public.set_commercial_quote_status(n||'-v1','PENDIENTE_ENVIO','ENVIADO') from (values ('20003'),('20004'),('20005'),('20007')) s(n);
 select public.set_commercial_quote_status('20004-v1','ENVIADO','CONFIRMADO');
 do $$begin
   perform public.set_commercial_quote_status('20004-v1','ENVIADO','CANCELADO');
@@ -93,6 +93,7 @@ exception when raise_exception then
 end$$;
 reset role;
 set role service_role;
+update public.fe_quote_followups set commercial_status='ENVIADO',sent_at=now() where source_key='20006-v1';
 select public._test_assert(not public.claim_commercial_quote_expiry('20004-v1','30000000-0000-4000-8000-000000000001'),'confirmed cannot claim');
 select public._test_assert(not public.claim_commercial_quote_expiry('20006-v1','30000000-0000-4000-8000-000000000001'),'test cannot claim');
 select public._test_assert(public.claim_commercial_quote_expiry('20003-v1','30000000-0000-4000-8000-000000000001'),'first genuine claim succeeds');
@@ -107,7 +108,9 @@ select public._test_assert(not public.check_commercial_quote_expiry_claim('20003
 select public._test_assert(not public.finish_commercial_quote_expiry_claim('20003-v1','30000000-0000-4000-8000-000000000002','REVISAR_ENVIO'),'wrong actor claim rejected');
 select public._test_assert(not public.finish_commercial_quote_expiry_claim('20003-v1','30000000-0000-4000-8000-000000000001','ACEPTADO_WHATSAPP'),'missing provider reference rejected');
 select public._test_assert(public.finish_commercial_quote_expiry_claim('20003-v1','30000000-0000-4000-8000-000000000001','REVISAR_ENVIO'),'unknown persists for review');
-select public._test_assert(not public.claim_commercial_quote_expiry('20003-v1','30000000-0000-4000-8000-000000000002'),'unknown cannot retry');
+select public._test_assert(public.claim_commercial_quote_expiry('20007-v1','30000000-0000-4000-8000-000000000001'),'second real quote claim');
+select public._test_assert(public.finish_commercial_quote_expiry_claim('20007-v1','30000000-0000-4000-8000-000000000001','REVISAR_ENVIO'),'unknown persists while quote still Enviado');
+select public._test_assert(not public.claim_commercial_quote_expiry('20007-v1','30000000-0000-4000-8000-000000000002'),'unknown cannot retry while otherwise eligible');
 select public._test_assert((select reminder_status='REVISAR_ENVIO' and reminder_provider_id is null and reminded_at is null from public.fe_quote_followups where source_key='20003-v1'),'unknown not claimed as accepted');
 select public._test_assert(public.register_generated_quote_followup('20003',1,'https://drive.google.com/file/d/test_20003/view','Fake',null,'Example',false,'2020-03-20T20:30Z')='20003-v1','registration fixed-key retry dedupes');
 select public._test_assert((select commercial_status='CANCELADO' and expires_at='2020-04-04T19:30Z'::timestamptz from public.fe_quote_followups where source_key='20003-v1'),'retry did not reset decision or expiry');
