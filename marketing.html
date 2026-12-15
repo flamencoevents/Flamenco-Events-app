@@ -29,7 +29,7 @@ button:hover{background:#79542d!important}
 .fe-departments a:not([aria-current]){background:#fff!important;color:#65482c!important}
 .fe-departments a[aria-current]{background:#74532f!important;color:#fff!important}
 #gate{color:#665d53}
-</style><link rel="stylesheet" href="./departments-nav.css?v=20261114-sticky-public"><style id="fe-public-brand-style">.fe-public-brand{display:inline-block;text-decoration:none;color:inherit}.fe-public-brand strong{color:#8a6438}.fe-public-brand:hover strong{text-decoration:underline;text-underline-offset:4px}.fe-public-brand:focus-visible{outline:2px solid #936a3b;outline-offset:4px;border-radius:3px}</style><style id="fe-marketing-overview-style">
+</style><link rel="stylesheet" href="./departments-nav.css?v=20261215-shared-dropdown"><style id="fe-public-brand-style">.fe-public-brand{display:inline-block;text-decoration:none;color:inherit}.fe-public-brand strong{color:#8a6438}.fe-public-brand:hover strong{text-decoration:underline;text-underline-offset:4px}.fe-public-brand:focus-visible{outline:2px solid #936a3b;outline-offset:4px;border-radius:3px}</style><style id="fe-marketing-overview-style">
 .fe-mkt-quicknav{display:flex;gap:9px;flex-wrap:wrap;margin:18px 0 24px}
 .fe-mkt-quicknav a{border:1px solid #e4d8c8;color:#755331;text-decoration:none;background:#fbf8f4;border-radius:9px;padding:10px 14px;font-weight:650}
 .fe-mkt-section{margin:27px 0 34px;scroll-margin-top:135px}
@@ -162,4 +162,4 @@ gate.classList.add('hidden');$('workspace').classList.remove('hidden');draw();if
 const out=$('logout');out.classList.remove('hidden');out.addEventListener('click',async()=>{await db.auth.signOut();location.replace('./portal.html')});
 }catch(error){gate.textContent='No se pudo cargar el panel: '+(error.message||'Error de conexión')}
 })();
-</script><script src="./departments-nav.js?v=20261204-admin-billing"></script></body></html>
+</script><script src="./departments-nav.js?v=20261215-shared-dropdown"></script></body></html>
