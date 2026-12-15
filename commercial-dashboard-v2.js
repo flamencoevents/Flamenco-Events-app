@@ -394,7 +394,7 @@ function renderQuoteWizard(){
  +quoteStep(3,quoteFields('<label>¿Cuántos artistas necesitan alojamiento?<input type="number" min="0" max="40" name="lodging_artists" placeholder="0 si no hace falta"></label>')+'<fieldset data-wiz-hotel class="fe-quote-detail-group" hidden disabled><legend>Datos del alojamiento</legend>'+quoteFields('<label>Noches de hotel<input type="number" min="0" max="99" name="quote_nights" placeholder="Por confirmar"></label><label>Importe de alojamiento (€)<input inputmode="decimal" name="quote_hotel" maxlength="10" placeholder="Pendiente de calcular"></label>')+'</fieldset>'+renderQuoteDetails(['Dietas']))
  +quoteStep(4,quoteFields(extras+optionPrices))
  +quoteStep(5,renderQuoteFiscal())
- +quoteStep(6,'<div class="fe-quote-recap" data-wiz-recap></div><p class="fe-muted">Confirmar guarda un borrador revisado. No genera ni envía el PDF.</p>')
+ +quoteStep(6,'<div class="fe-quote-recap" data-wiz-recap></div>')
  +'<p class="fe-muted" data-quote-draft-state aria-live="polite" hidden></p><p class="fe-muted" role="status" id="fe-action-note"></p><div class="fe-quote-actions"><button type="button" class="fe-alt" data-wiz-prev hidden>Anterior</button><button type="button" data-wiz-next>Siguiente</button><button type="submit" hidden>Confirmar</button></div></form>';
 }
 function readWizardPlan(d,lines){
