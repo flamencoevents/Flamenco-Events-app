@@ -17,13 +17,13 @@ test('quote shows three service/option slots, 14 labels, and separate logistics 
  const first=html.match(/<select name="catalog_service" required>([\s\S]*?)<\/select>/)[1];
  assert.equal((first.match(/<option>/g)||[]).length,14);
  assert.doesNotMatch(first,/€|https:\/\/|@/);
- for(const name of ['quote_mode','catalog_third','quote_amount_2','quote_distance_km','quote_vehicles','quote_fuel','quote_flight','quote_tolls','quote_nights','quote_hotel','quote_meals','quote_extras','quote_vat','quote_irpf','quote_invoice_details','quote_conditions']){
+ for(const name of ['quote_mode','catalog_third','quote_amount_2','car_origin_0','car_km_0','car_rate_0','car_fuel_0','flight_from','flight_to','flight_quote','quote_tolls','quote_nights','quote_hotel','quote_meals','quote_extras','quote_vat','quote_irpf','quote_invoice_details','quote_conditions']){
   assert.match(html,new RegExp('name="'+name+'"'));
  }
  assert.equal((html.match(/name="transport"/g)||[]).length,1);
  assert.equal((html.match(/name="commission"/g)||[]).length,1);
  assert.doesNotMatch(html,/Número de presupuesto anterior/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-modalidades/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-pasos/);
 });
 test('three services keep one total and are not passed to the incompatible bot',()=>{
  const row=saved({quote_mode:'bundle',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',catalog_third:'Sonorización',price:'1850,25',event_description:'Dos pases'});
@@ -83,4 +83,17 @@ test('contracts keep their legacy form and notes',()=>{
  assert.doesNotMatch(html,/catalog_service|quote_mode|quote_distance_km/);
  assert.match(html,/Número de presupuesto anterior/);
  assert.equal(api.collectRequestServices(form({event_description:'  texto previo ',service_count:'3'}),'contrato').description,'texto previo');
+});
+test('wizard plan saves car estimates, flight data and hotel separately, with no legacy sender',()=>{
+ const row=saved({quote_wizard:'1',quote_mode:'alternatives',catalog_service:'Dúo Son del Alma',catalog_second:'Sonorización',transport:'Mixto',car_count:'2',car_origin_0:'Jerez',car_km_0:'100',car_rate_0:'7',car_fuel_0:'1,60',car_origin_1:'Sevilla',car_km_1:'48',flight_from:'SVQ',flight_to:'BCN',flight_out:'2027-06-22',flight_back:'2027-06-24',event_date:'2027-06-23',flight_pax:'3',flight_quote:'420,75',lodging_artists:'2',quote_nights:'1',wizard_tech:'1'});
+ const spec=api.quoteSpecRecord(row);
+ assert.deepEqual(Array.from(spec.plan.artistCounts),[2,0]);
+ assert.equal(spec.plan.cars[0].fuelCents,2240);assert.equal(spec.plan.cars[1].fuelCents,null);
+ assert.equal(spec.plan.flight.secondFareCents,42075);assert.equal(spec.plan.flight.pax,3);
+ assert.equal(spec.plan.lodgingArtists,2);assert.equal(spec.plan.technicalCrew,1);
+ assert.equal(spec.totalCents,null);assert.equal(spec.lines[0].priceCents,null);
+ assert.match(row.event_description,/Precio final por calcular/);assert.equal(api.formatRequest(row),'');
+ const plain=saved({quote_wizard:'1',catalog_service:'Dúo Son del Alma',transport:'Por determinar'});
+ assert.equal(api.formatRequest(plain),'');
+ assert.throws(()=>saved({quote_wizard:'1',catalog_service:'Sonorización',transport:'Avión',flight_from:'OVD',flight_to:'OVD'}),/aeropuertos diferentes/);
 });
