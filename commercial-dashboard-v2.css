@@ -40,93 +40,93 @@
 @media(max-width:760px){.fe-main-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.fe-main-tabs button{font-size:12px;padding:8px 5px}.fe-month-calendar .fe-day{min-height:65px;padding:4px;font-size:12px}.fe-month-calendar .fe-day small{font-size:9px;max-height:60px;overflow:hidden}.fe-main-panel .fe-fields{grid-template-columns:1fr}}
 
 /* Hoja compacta solo para Nuevo presupuesto: no altera contratos ni otras fichas. */
-.fe-main-panel form[data-fe-request="presupuesto"]{
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]){
  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px 14px;
  align-items:start;padding:14px 16px;
 }
-.fe-main-panel form[data-fe-request="presupuesto"]>label{grid-column:span 2}
-.fe-main-panel form[data-fe-request="presupuesto"]>label:has(select[name^="catalog_"]){grid-column:span 3}
-.fe-main-panel form[data-fe-request="presupuesto"]>label:has(textarea),
-.fe-main-panel form[data-fe-request="presupuesto"]>.fe-fields{grid-column:1/-1}
-.fe-main-panel form[data-fe-request="presupuesto"] label{
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard])>label{grid-column:span 2}
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard])>label:has(select[name^="catalog_"]){grid-column:span 3}
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard])>label:has(textarea),
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard])>.fe-fields{grid-column:1/-1}
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) label{
  display:grid;gap:4px;min-width:0;margin:0;font-size:13px;font-weight:600;line-height:1.3;
 }
-.fe-main-panel form[data-fe-request="presupuesto"] :is(input,select,textarea){
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) :is(input,select,textarea){
  display:block;box-sizing:border-box;width:100%;min-width:0;min-height:38px;
  margin:0;padding:7px 9px;font-size:14px;font-weight:400;
 }
-.fe-main-panel form[data-fe-request="presupuesto"] textarea{min-height:62px;resize:vertical}
-.fe-main-panel form[data-fe-request="presupuesto"] .fe-fields{
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) textarea{min-height:62px;resize:vertical}
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-fields{
  grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 14px;
 }
-.fe-main-panel form[data-fe-request="presupuesto"]>button{
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard])>button{
  grid-column:1/-1;justify-self:start;margin:1px 0 0;
 }
 @media(max-width:720px){
- .fe-main-panel form[data-fe-request="presupuesto"]{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px}
- .fe-main-panel form[data-fe-request="presupuesto"]>label,
- .fe-main-panel form[data-fe-request="presupuesto"]>label:has(select[name^="catalog_"]){grid-column:span 1}
- .fe-main-panel form[data-fe-request="presupuesto"]>label:has(textarea){grid-column:1/-1}
- .fe-main-panel form[data-fe-request="presupuesto"] .fe-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px}
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]){grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px}
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard])>label,
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard])>label:has(select[name^="catalog_"]){grid-column:span 1}
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard])>label:has(textarea){grid-column:1/-1}
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px}
 }
 @media(max-width:540px){
- .fe-main-panel form[data-fe-request="presupuesto"]{grid-template-columns:minmax(0,1fr);padding:11px 12px;gap:8px}
- .fe-main-panel form[data-fe-request="presupuesto"] .fe-fields{grid-template-columns:minmax(0,1fr);gap:8px}
- .fe-main-panel form[data-fe-request="presupuesto"] :is(input,select,textarea){min-height:44px;font-size:16px}
- .fe-main-panel form[data-fe-request="presupuesto"]>button{width:100%}
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]){grid-template-columns:minmax(0,1fr);padding:11px 12px;gap:8px}
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-fields{grid-template-columns:minmax(0,1fr);gap:8px}
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) :is(input,select,textarea){min-height:44px;font-size:16px}
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard])>button{width:100%}
 }
 
 /* Relieve y estados de interacción de Nuevo presupuesto. */
-.fe-main-panel form[data-fe-request="presupuesto"]{
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]){
  background:linear-gradient(155deg,#fffcf8 0%,#fbf5ec 100%);
  border-color:#e4d3bf;
  box-shadow:inset 0 2px 0 #f1dfca,0 3px 7px rgba(62,34,19,.17),0 12px 30px rgba(62,34,19,.24);
 }
-.fe-main-panel form[data-fe-request="presupuesto"] select{
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) select{
  box-shadow:0 1px 2px rgba(89,52,29,.06);
  cursor:pointer;
  transition:background-color .15s ease,border-color .15s ease,box-shadow .15s ease;
 }
 @media(hover:hover){
- .fe-main-panel form[data-fe-request="presupuesto"] select:hover{border-color:#a57950}
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) select:hover{border-color:#a57950}
 }
-.fe-main-panel form[data-fe-request="presupuesto"] select:has(option:checked:not(:first-child)){
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) select:has(option:checked:not(:first-child)){
  background-color:#f6e5d7!important;
  border-color:#b78360;
  box-shadow:inset 3px 0 0 #b78360;
 }
-.fe-main-panel form[data-fe-request="presupuesto"] select:focus{
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) select:focus{
  background-color:#fff1d6!important;
  border-color:#916032;
  outline:2px solid #916032;
  outline-offset:2px;
 }
-.fe-main-panel form[data-fe-request="presupuesto"] label:focus-within{color:#684725}
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) label:focus-within{color:#684725}
 @media(prefers-reduced-motion:reduce){
- .fe-main-panel form[data-fe-request="presupuesto"] select{transition:none}
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) select{transition:none}
 }
 
 /* La modalidad y los tres servicios u opciones comparten el formulario existente. */
-.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-mode{grid-column:span 3}
-.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-mode-note{grid-column:span 3;margin:0;align-self:end;padding:0 0 7px}
-.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-picks{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 14px}
-.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-pick{display:grid;align-content:start;gap:7px;min-width:0}
-.fe-main-panel form[data-fe-request="presupuesto"] label[hidden]{display:none}
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-quote-mode{grid-column:span 3}
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-quote-mode-note{grid-column:span 3;margin:0;align-self:end;padding:0 0 7px}
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-quote-picks{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 14px}
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-quote-pick{display:grid;align-content:start;gap:7px;min-width:0}
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) label[hidden]{display:none}
 .fe-main-panel .fe-quote-summary{padding-left:22px;line-height:1.55;margin:9px 0}
 @media(max-width:720px){
- .fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-mode,.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-mode-note{grid-column:1/-1}
- .fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-mode-note{padding:0}
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-quote-mode,.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-quote-mode-note{grid-column:1/-1}
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-quote-mode-note{padding:0}
 }
 @media(max-width:540px){
- .fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-picks{grid-template-columns:minmax(0,1fr);gap:8px}
+ .fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-quote-picks{grid-template-columns:minmax(0,1fr);gap:8px}
 }
 
-.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-detail-group{
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-quote-detail-group{
  grid-column:1/-1;min-inline-size:0;margin:0;padding:8px 10px 10px;
  border:1px solid #e6d6c3;border-radius:8px;background:rgba(255,255,255,.48);
 }
-.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-detail-group legend{font-weight:650;font-size:13px;color:#684725;padding:0 6px}
-.fe-main-panel form[data-fe-request="presupuesto"] .fe-quote-detail-wide{grid-column:1/-1}
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-quote-detail-group legend{font-weight:650;font-size:13px;color:#684725;padding:0 6px}
+.fe-main-panel form:is([data-fe-request="presupuesto"],[data-contract-wizard]) .fe-quote-detail-wide{grid-column:1/-1}
 
 .fe-main-tabs[hidden]{display:none!important}
 .fe-quote-head h2{margin:8px 0 12px}
@@ -135,16 +135,16 @@
 .fe-quote-progress li{display:flex;align-items:center;gap:6px;border:1px solid #e6d6c3;padding:6px 9px;border-radius:20px;font-size:12px}
 .fe-quote-progress li span{font-weight:750}
 .fe-quote-progress li[aria-current=step]{background:#805c32;color:#fff;border-color:#805c32}
-.fe-main-panel form[data-quote-wizard]{display:block;padding:18px}
+.fe-main-panel form:is([data-quote-wizard],[data-contract-wizard]){display:block;padding:18px}
 .fe-quote-step{display:grid;gap:10px}
 .fe-quote-step h3{margin:0;color:#69451f;font:24px Georgia,serif}
 .fe-quote-step h3:focus{outline:none}
-.fe-main-panel form[data-quote-wizard] [hidden]{display:none!important}
-.fe-main-panel form[data-quote-wizard] [data-quote-car]{margin-top:9px}
+.fe-main-panel form:is([data-quote-wizard],[data-contract-wizard]) [hidden]{display:none!important}
+.fe-main-panel form:is([data-quote-wizard],[data-contract-wizard]) [data-quote-car]{margin-top:9px}
 .fe-quote-actions{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:12px}
-.fe-quote-actions [data-wiz-next],.fe-quote-actions button[type=submit]{margin-left:auto}
+.fe-quote-actions [data-wiz-next],.fe-quote-actions [data-contract-next],.fe-quote-actions button[type=submit]{margin-left:auto}
 .fe-quote-recap{background:#fffaf0;border:1px solid #e6d6c3;border-radius:8px;padding:10px}
-@media(max-width:540px){.fe-main-panel form[data-quote-wizard]{padding:12px}.fe-quote-progress li{padding:5px 7px}}
+@media(max-width:540px){.fe-main-panel form:is([data-quote-wizard],[data-contract-wizard]){padding:12px}.fe-quote-progress li{padding:5px 7px}}
 
 /* Fondo de la página del asistente; conserva las tarjetas y controles claros. */
 :root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]),
@@ -254,3 +254,8 @@
  margin:18px 0 0;padding:16px 0 0;border-top:1px solid #e6d6c3;border-radius:0;background:transparent!important;
 }
 #workspace[data-fe-commercial-section="enviados"] #fe-internal-pilots-title{margin:0 0 10px;color:#69451f;font:19px Georgia,serif}
+
+.fe-contract-saved[hidden]{display:none!important}
+.fe-contract-saved .fe-card{color:#28211c}
+.fe-contract-saved .fe-muted{color:#67574b}
+.fe-main-panel .fe-contract-saved #fe-action-note{color:inherit}
