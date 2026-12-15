@@ -57,6 +57,10 @@ insert into public.fe_quote_followups
   (source_key,quote_number,revision,commercial_status,sent_at,expires_at,contract_requested_at,pdf_url,is_test)
 values ('10000-v1','10000',1,'CERRADO','2020-03-20T20:30Z','2020-04-04T19:30Z','2020-03-21T20:30Z','https://drive.google.com/file/d/legacy_0/view',false);
 
+insert into public.fe_quote_followups
+  (source_key,quote_number,revision,commercial_status,sent_at,expires_at,pdf_url,is_test)
+values ('10001-v1','10001',1,'ENVIADO','2020-03-20T20:30Z','2020-04-04T19:30Z','https://drive.google.com/file/d/legacy_1/view',false);
+
 \ir ../migrations/20261215225500_commercial_pdf_followup_states.sql
 
 create function public._test_assert(v boolean, m text) returns void language plpgsql as $$
@@ -88,6 +92,12 @@ end$$;
 reset role;
 set request.jwt.claim.sub='10000000-0000-4000-8000-000000000001';
 set role authenticated;
+do $$begin
+  perform public.set_commercial_quote_status('10001-v1','ENVIADO','CONFIRMADO');
+  raise exception 'Unexpected legacy update success';
+exception when raise_exception then
+  if sqlerrm not like 'El estado cambió%' then raise; end if;
+end$$;
 select public.set_commercial_quote_status(n||'-v1','PENDIENTE_ENVIO','ENVIADO') from (values ('20003'),('20004'),('20005'),('20007')) s(n);
 select public.set_commercial_quote_status('20004-v1','ENVIADO','CONFIRMADO');
 do $$begin
