@@ -1,0 +1,45 @@
+name: Disposable quote status database checks
+on:
+  pull_request:
+    paths:
+      - .github/workflows/test-commercial-quote-status.yml
+      - supabase/migrations/20261215225500_commercial_pdf_followup_states.sql
+      - supabase/tests/commercial-quote-status-isolated.sql
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event.pull_request.head.ref == 'dot/commercial-pdf-followup-states'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_fixture_only
+          POSTGRES_DB: quote_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d quote_fixture"
+          --health-interval 2s --health-timeout 4s --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: local_fixture_only
+      PGDATABASE: quote_fixture
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Apply exact metadata fixture and draft migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/commercial-quote-status-isolated.sql
+      - name: Race independent claim sessions and verify duplicate prevention
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in 1 2; do
+            psql -Atq -v ON_ERROR_STOP=1 -c "set role service_role; select public.claim_commercial_quote_expiry('20005-v1','30000000-0000-4000-8000-00000000000$i');" > "/tmp/fe-claim-$i" &
+            pids[$i]=$!
+          done
+          for i in 1 2; do wait "${pids[$i]}"; done
+          test "$(cat /tmp/fe-claim-1 /tmp/fe-claim-2 | sort | tr '\n' ' ')" = "f t "

@@ -29,6 +29,7 @@ host.addEventListener('input',e=>{const f=e.target.form;if(f?.hasAttribute('data
 host.addEventListener('click',handleQuoteWizardClick);
 host.addEventListener('submit',prepareReviewRequest);
 host.addEventListener('submit',onSubmit);
+host.addEventListener('submit',submitFollowup);
 function openSection(event){const key=location.hash.slice(1);show(linkedQuoteStep()!==null?'presupuesto':[...nav.querySelectorAll('[data-fe-section]')].some(b=>b.dataset.feSection===key)?key:'inicio');applyLinkedQuoteStep();
  if(key==='presupuesto'&&/#presupuesto\/paso-[1-7]$/.test(event?.oldURL||'')){const form=host.querySelector('[data-quote-wizard]');if(form)quoteWizardStep(form,0,{focus:false,route:false});}
 }
@@ -702,11 +703,43 @@ async function handleQuoteWizardClick(e){
 }
 
 function renderRequest(kind){if(kind==='presupuesto')return renderQuoteWizard();return '<h2>Nuevo '+(kind==='presupuesto'?'presupuesto':'contrato')+'</h2>'+(kind==='contrato'?'<div class="fe-status"><b>Continúa la solicitud en WhatsApp.</b> Guarda aquí los datos y abre WhatsApp desde la ficha. Selecciona el grupo «PRESUPUESTOS SOLICITADOS AUTOM.» y envía el mensaje. El sistema existente interpreta /presupuesto, pide aclaraciones y espera /confirmar antes de generar Canva. La web no envía mensajes por sí sola. Las solicitudes de contrato siguen requiriendo revisión comercial: el bot no tiene una orden /contrato confirmada.</div>':'')+'<form class="fe-card" data-fe-request="'+kind+'"><label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Establecimiento o localidad"></label><label>Fecha del evento<input type="date" name="event_date"></label>'+(kind==='presupuesto'?renderQuoteServices():'<label>Servicio, artistas, pases y duración<textarea name="event_description" required maxlength="5000" placeholder="Formación exacta; si son varios servicios, importes separados o total único."></textarea></label>')+'<div class="fe-fields">'+(kind==='contrato'?'<label>Número de servicios<input name="service_count" type="number" min="1" max="12" value="1" required></label><label>Presentación de precios<select name="pricing_style"><option>Un único total</option><option>Separados por servicio</option><option>Por determinar</option></select></label>':'')+'<label>Tipo de cliente<select name="client_type"><option>Particular</option><option>Empresa</option></select></label><label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label>Transporte<select name="transport"><option>Coche</option><option>Avión</option>'+(kind==='presupuesto'?'<option>Mixto</option>':'')+'<option>Por determinar</option></select></label>'+(kind==='presupuesto'?'<label data-fe-quote-total>Precio final conjunto (€)<input name="price" inputmode="decimal" maxlength="10" placeholder="Pendiente de calcular"></label>':'<label>Importe acordado o referencia<input name="price" placeholder="Por calcular"></label><label>Número de presupuesto anterior (contratos)<input name="quote_number" placeholder="Si ya existe"></label>')+'</div>'+(kind==='presupuesto'?renderQuoteDetails():'<label>Desplazamientos, noches, dietas, extras, IVA / IRPF y condiciones<textarea name="request_notes" maxlength="3000" placeholder="Km, coches, gasolina, avión, hotel, dietas, peajes, comisión, detalles de factura..."></textarea></label>')+'<button type="submit">'+(kind==='presupuesto'?'Guardar solicitud':'Guardar y preparar WhatsApp')+'</button></form><h3>Solicitudes registradas</h3><p id="fe-action-note" role="status"></p><div class="fe-list">'+requests.filter(x=>x.kind===kind).map(renderSavedRequest).join('')+'</div>'}
+const followupLabels=Object.freeze({PENDIENTE_ENVIO:'Pendiente de envío al cliente',ENVIADO:'Enviado',CONFIRMADO:'Confirmado',CANCELADO:'Cancelado',CERRADO:'Contrato solicitado'});
+const followupTransitions=Object.freeze({PENDIENTE_ENVIO:['ENVIADO','CANCELADO'],ENVIADO:['CONFIRMADO','CANCELADO'],CONFIRMADO:['CANCELADO']});
+function followupActions(x){
+ const items=followupTransitions[x.commercial_status]||[];
+ if(x.is_test||!items.length)return '';
+ return '<form data-fe-followup="'+safe(x.source_key)+'"><label>Actualizar estado <select name="next_status" required><option value="">Selecciona un estado</option>'+
+  items.map(s=>'<option value="'+s+'">'+followupLabels[s]+'</option>').join('')+
+  '</select></label><button type="submit">Guardar estado</button><p class="fe-muted" role="status">Usa «Enviado» solo si ya entregaste el PDF al cliente. Esta acción no lo envía.</p></form>';
+}
+const quoteExpiryDay=x=>new Intl.DateTimeFormat('es-ES',{dateStyle:'short',timeZone:'Europe/Madrid'}).format(new Date(x));
 function renderSent(){
-const arr=quotes.filter(x=>x.commercial_status==='ENVIADO'&&!x.is_test);
-let html='<h2>Presupuestos enviados · No cerrados</h2><p class="fe-muted">Se muestran únicamente los presupuestos registrados como ENVIADO en el seguimiento comercial. La ausencia de una fila no equivale a que un presupuesto esté cerrado.</p><div class="fe-list">';
-for(const x of arr){html+='<article class="fe-card"><h3>'+safe(x.client_label||'Cliente por identificar')+'</h3><p>'+safe(x.venue||'Lugar pendiente')+' · '+dateHuman(x.event_date)+'</p><p>Presupuesto '+safe(x.quote_number||'—')+' · Enviado: '+dateHuman(x.sent_at?.slice(0,10))+'</p><p>'+safe(x.reminder_status||'Sin aviso')+(x.expires_at?' · Vence '+dateHuman(x.expires_at.slice(0,10)):'')+'</p>'+docLink(x.pdf_url,'Consultar presupuesto')+'</article>'}
-return html+(arr.length?'':'<p>No constan presupuestos abiertos sincronizados en el seguimiento comercial.</p>')+'</div>'}
+ const arr=quotes.filter(x=>Object.hasOwn(followupLabels,x.commercial_status)&&
+  /^https:\/\/drive\.google\.com\/file\/d\/[\w-]+\/view(?:\?[^#]*)?$/.test(x.pdf_url));
+ let html='<h2>Presupuestos enviados</h2><p class="fe-muted">PDF guardados y su estado comercial. La copia interna no equivale a un envío al cliente. Confirmar no firma ni genera el contrato.</p><p data-fe-followup-notice role="status"></p><div class="fe-list">';
+ for(const x of arr){html+='<article class="fe-card"><h3>'+safe(x.client_label||'Cliente por identificar')+'</h3><p>'+safe(x.venue||'Lugar pendiente')+' · '+dateHuman(x.event_date)+'</p><p>Presupuesto '+safe(x.quote_number||'—')+' · '+(x.is_test?'Prueba · ':'')+'<strong>'+followupLabels[x.commercial_status]+'</strong>'+(x.sent_at?' · Marcado como enviado: '+dateHuman(x.sent_at.slice(0,10)):'')+'</p>'+
+   (x.expires_at?'<p>Vence '+quoteExpiryDay(x.expires_at)+'</p>':'')+docLink(x.pdf_url,'Consultar presupuesto')+followupActions(x)+'</article>'}
+ return html+(arr.length?'':'<p>No hay PDF guardados en el seguimiento comercial.</p>')+'</div>';
+}
+async function submitFollowup(e){
+ const form=e.target.closest('[data-fe-followup]');if(!form)return;
+ e.preventDefault();
+ const button=form.querySelector('button'),feedback=form.querySelector('[role=status]');
+ const row=quotes.find(x=>x.source_key===form.dataset.feFollowup),next=form.elements.next_status.value,who=actor?.id;
+ if(!row||row.is_test||!who||!['admin','sales'].includes(role)||button.disabled||!followupTransitions[row.commercial_status]?.includes(next))return;
+ button.disabled=true;
+ try{
+  const {data,error}=await database.rpc('set_commercial_quote_status',{p_source_key:row.source_key,p_expected:row.commercial_status,p_next:next});
+  if(error)throw error;
+  if(!Array.isArray(data)||data.length!==1||data[0].commercial_status!==next)throw Error('No se confirmó el cambio. Recarga el listado.');
+  if(actor?.id!==who)return;
+  const current=quotes.find(x=>x.source_key===row.source_key);if(current)Object.assign(current,data[0]);if(active==='enviados'){
+   render();const note=document.querySelector('[data-fe-followup-notice]');
+   if(note){note.tabIndex=-1;note.textContent='Estado guardado: '+followupLabels[next]+'. No se ha enviado ningún mensaje.';note.focus();}
+  }
+ }catch(error){feedback.textContent=error.message||'No se guardó el cambio.';}
+ finally{button.disabled=false;}
+}
 const bodasReviewUrl='https://www.bodas.net/musica/flamenco-events--e122203/opiniones';
 const googleReviewKey='fe-google-review-url';
 function reviewMarkup(event,contact={},historical=false){
@@ -860,7 +893,7 @@ finally{button.disabled=false}
 }
 async function load(a,r,contacts=[]){clearAccountLinks();const lookup=lookupEpoch;actor=a;role=r;reviewContacts=contacts;if(!database||!a||!['admin','sales'].includes(r))return;const results=await Promise.all([
 database.from('accounts_event_catalog').select('year,source_row,event_date,venue,client_label,schedule,quote_number,source_link,quotation_url,contract_url,account_values').in('year',[2026,2027]).limit(1000),
-database.from('fe_quote_followups').select('source_key,quote_number,client_label,venue,event_date,commercial_status,sent_at,expires_at,reminder_status,pdf_url,is_test').limit(1000),
+database.from('fe_quote_followups').select('source_key,quote_number,client_label,venue,event_date,commercial_status,sent_at,expires_at,reminder_status,pdf_url,is_test').order('synced_at',{ascending:false}).limit(1000),
 database.from('events').select('id,title,venue,event_date,performance,status,is_test,quotation_url,contract_url,wardrobe,repertoire,schedule_notes,onsite_contact,quote_terms_id,enquiry_id').limit(1000),
 database.from('commercial_document_requests').select('*').order('created_at',{ascending:false}).limit(300),
 database.from('event_tasks').select('event_id,title,completed').limit(1000),
