@@ -107,6 +107,8 @@ export async function handlePanelIssue(db:any,staffId:string,body:any,testMode:u
  const key=body.request_id;
  if(op==='commercial_issue_review'){
   const form=normalizePanelForm(body.form);
+  const placeholder='00000000-0000-4000-8000-000000000001';
+  makeIssueChoice(staffId,placeholder,'0'.repeat(64),999999999,{...form,id:placeholder,kind:'presupuesto',created_by:staffId,created_at:'2026-12-15T00:00:00.000000+00:00'});
   const draft=await command(db,staffId,key,'prepare',{form});
   if(!draft||!['prepared','reviewed'].includes(draft.state)||!uuid(draft.draft_id))throw new Problem(409,'La solicitud ya está en emisión o revisión');
   makeIssueChoice(staffId,draft.draft_id,'0'.repeat(64),999999999,draft.snapshot);
