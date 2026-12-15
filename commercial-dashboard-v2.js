@@ -9,7 +9,7 @@ const monthNames=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agos
 const docUrl=x=>{try{const u=new URL(x);return u.protocol==='https:'&&['docs.google.com','drive.google.com','www.canva.com'].includes(u.hostname)?u.href:null}catch{return null}};
 const docLink=(url,label)=>docUrl(url)?'<a href="'+safe(docUrl(url))+'" target="_blank" rel="noopener noreferrer">'+safe(label)+'</a>':'';
 let accountSources=new Map(),lookupEpoch=0;
-let database=null,actor=null,role=null,active='inicio',calMonth=new Date().getMonth(),calYear=new Date().getFullYear(),yearClosed=calYear,closed=[],quotes=[],clientEvents=[],requests=[],selectedClient=null,portalTasks=[],portalPayments=[],portalContracts=[],portalChanges=[],portalMessages=[],portalDocuments=[],attachments=[],artistRoster=[],artistAssignments=[],verifiedArtistFees=[],quoteTerms=[],reviewContacts=[];
+let database=null,actor=null,role=null,active='inicio',calMonth=new Date().getMonth(),calYear=new Date().getFullYear(),yearClosed=calYear,closed=[],quotes=[],clientEvents=[],requests=[],selectedClient=null,portalTasks=[],portalPayments=[],portalContracts=[],portalChanges=[],portalMessages=[],portalDocuments=[],attachments=[],artistRoster=[],artistAssignments=[],verifiedArtistFees=[],quoteTerms=[],reviewContacts=[],manualCanvaRows=[];
 function init(db){database=db;const nav=el('fe-commercial-main-nav'),host=el('fe-commercial-dashboard');if(!db||!nav||!host)return;
 nav.innerHTML='<button data-fe-section="inicio">Inicio · Calendario</button><button data-fe-section="fechas">Fechas cerradas</button><button data-fe-section="presupuesto">Nuevo presupuesto</button><button data-fe-section="contrato">Nuevo contrato</button><button data-fe-section="enviados">Presupuestos enviados</button><button data-fe-section="clientes">Nuestros clientes</button><button data-fe-section="bodas">Bodas.net</button><button data-fe-section="otras">Otras funciones</button>';
 nav.addEventListener('click',e=>{const b=e.target.closest('[data-fe-section]');if(b){const hash='#'+b.dataset.feSection;if(location.hash!==hash)history.pushState(null,'',hash);show(b.dataset.feSection)}});
@@ -189,6 +189,7 @@ function quoteSpecRecord(r){
  }catch{return {invalid:true};}
 }
 function usesLegacyQuote(r){
+ if(typeof r?.request_notes==='string'&&r.request_notes.startsWith(MANUAL_CANVA_PREFIX))return false;
  const spec=quoteSpecRecord(r);
  return !spec||!spec.plan&&spec.mode==='bundle'&&spec.lines.length<=2;
 }
@@ -793,6 +794,23 @@ function internalPilotPdf(r){
   return {url:'https://drive.google.com/file/d/'+x.file_id+'/view',totalCents:x.total_cents};
  }catch{return null;}
 }
+// Historical imports are display annotations only; this list never sends or starts reminders.
+const MANUAL_CANVA_PREFIX='FE_MANUAL_CANVA_IMPORT_V1 ';
+function manualCanvaHistory(row){
+ if(row?.kind!=='presupuesto'||row.status!=='Enviado manualmente'||typeof row.request_notes!=='string')return null;
+ const lines=row.request_notes.split('\n'),first=lines[0];
+ if(!first.startsWith(MANUAL_CANVA_PREFIX)||lines.slice(1).some(l=>l.startsWith(MANUAL_CANVA_PREFIX)))return null;
+ try{
+  const x=JSON.parse(first.slice(MANUAL_CANVA_PREFIX.length));
+  const n=typeof x?.number==='number'&&Number.isSafeInteger(x.number)?String(x.number):x?.number;
+  if(x?.source!=='owner_number_order'||typeof n!=='string'||!/^\d{4,9}$/.test(n)||Number(n)<1000||
+    typeof x.canva_id!=='string'||!/^DA[A-Za-z0-9_-]{9,29}$/.test(x.canva_id)||
+    typeof x.canva_created_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(x.canva_created_at)||
+    !Number.isFinite(Date.parse(x.canva_created_at)))return null;
+  return {number:n,canvaId:x.canva_id};
+ }catch{return null;}
+}
+const canonicalQuoteNumber=n=>/^\d+$/.test(n)?n.replace(/^0+(?=\d)/,''):n;
 const COMMERCIAL_QUOTE_LABELS=Object.freeze({
  ENVIADO:'Enviado',CONFIRMADO:'Confirmado',CANCELADO:'Cancelado',CERRADO:'Contrato solicitado',PENDIENTE_ENVIO:'Pendiente de envío'
 });
@@ -820,11 +838,20 @@ function renderSent(){
  for(const x of quotes){
   const n=String(x.quote_number??'').trim();
   if(x.is_test||!n||!Object.hasOwn(COMMERCIAL_QUOTE_LABELS,x.commercial_status)||!Number.isInteger(x.revision)||x.source_key!==n+'-v'+x.revision)continue;
-  const prev=latest.get(n);if(!prev||x.revision>prev.revision)latest.set(n,x);
+  const key=canonicalQuoteNumber(n),prev=latest.get(key);if(!prev||x.revision>prev.revision)latest.set(key,{...x,number:n});
  }
- const rows=[...latest].map(([n,x])=>compactQuoteRow(n,x.pdf_url,x.commercial_status)).join('');
- return '<h2>Presupuestos enviados</h2>'+(rows?
-  '<p id="fe-compact-status-note" class="fe-muted">Estados de solo lectura por ahora.</p><ul class="fe-compact-quote-list">'+rows+'</ul>':
+ const rows=[...latest.values()].map(x=>compactQuoteRow(x.number,x.pdf_url,x.commercial_status));
+ const included=new Set(latest.keys()),canvaIds=new Set();
+ const historical=manualCanvaRows.map(manualCanvaHistory).filter(Boolean).sort((a,b)=>Number(b.number)-Number(a.number));
+ for(const item of historical){
+  const n=canonicalQuoteNumber(item.number);if(included.has(n)||canvaIds.has(item.canvaId))continue;
+  included.add(n);canvaIds.add(item.canvaId);
+  // No guessed Canva URL; this record is proof of manual follow-up, not a document permission.
+  rows.push(compactQuoteRow(item.number,'','ENVIADO'));
+ }
+ const markup=rows.join('');
+ return '<h2>Presupuestos enviados</h2>'+(markup?
+  '<p id="fe-compact-status-note" class="fe-muted">Estados de solo lectura por ahora.</p><ul class="fe-compact-quote-list">'+markup+'</ul>':
   '<p>No constan presupuestos sincronizados en el seguimiento comercial.</p>')+renderInternalPilotPdfs(requests);
 }
 const bodasReviewUrl='https://www.bodas.net/musica/flamenco-events--e122203/opiniones';
@@ -994,11 +1021,12 @@ database.from('fe_artist_roster').select('id,display_name,specialty,category,pho
 database.from('fe_artist_assignments').select('id,artist_id,event_id,catalog_year,catalog_source_row,role_in_event,quote_number,payment_amount_eur,payment_source,payment_status').limit(1000),
 database.from('fe_quote_artist_cost_lines').select('quote_number,artist_id,fee_eur,source_reference').limit(1000),
 database.from('accepted_quote_terms').select('id,quote_number').limit(1000),
-database.from('accounts_year_catalog').select('year,source_url').in('year',[2026,2027])
+database.from('accounts_year_catalog').select('year,source_url').in('year',[2026,2027]),
+database.from('commercial_document_requests').select('kind,status,request_notes').eq('kind','presupuesto').eq('status','Enviado manualmente').like('request_notes',MANUAL_CANVA_PREFIX+'%').order('created_at',{ascending:false}).limit(500)
 ]);if(lookup!==lookupEpoch)return;
 for(const item of results[15].data||[]){const yr=Number(item.year),link=accountsSourceUrl(yr,item.source_url);if(link)accountSources.set(yr,link);}
-const names=['fechas','presupuestos','clientes','solicitudes','tareas cliente','pagos cliente','contratos cliente','cambios cliente','mensajes cliente','documentos cliente','adjuntos comerciales','catálogo de artistas','asignaciones de artistas','costes individuales verificados','referencias de presupuestos','enlaces a las cuentas'];const errors=[];results.forEach((x,i)=>{if(x.error)errors.push(names[i]+': '+x.error.message)});
-closed=results[0].data||[];quotes=results[1].data||[];clientEvents=results[2].data||[];requests=results[3].data||[];portalTasks=results[4].data||[];portalPayments=results[5].data||[];portalContracts=results[6].data||[];portalChanges=results[7].data||[];portalMessages=results[8].data||[];portalDocuments=results[9].data||[];attachments=results[10].data||[];artistRoster=results[11].data||[];artistAssignments=results[12].data||[];verifiedArtistFees=results[13].data||[];quoteTerms=results[14].data||[];
+const names=['fechas','presupuestos','clientes','solicitudes','tareas cliente','pagos cliente','contratos cliente','cambios cliente','mensajes cliente','documentos cliente','adjuntos comerciales','catálogo de artistas','asignaciones de artistas','costes individuales verificados','referencias de presupuestos','enlaces a las cuentas','histórico manual de Canva'];const errors=[];results.forEach((x,i)=>{if(x.error)errors.push(names[i]+': '+x.error.message)});
+closed=results[0].data||[];quotes=results[1].data||[];clientEvents=results[2].data||[];requests=results[3].data||[];portalTasks=results[4].data||[];portalPayments=results[5].data||[];portalContracts=results[6].data||[];portalChanges=results[7].data||[];portalMessages=results[8].data||[];portalDocuments=results[9].data||[];attachments=results[10].data||[];artistRoster=results[11].data||[];artistAssignments=results[12].data||[];verifiedArtistFees=results[13].data||[];quoteTerms=results[14].data||[];manualCanvaRows=results[16].data||[];
 const info=el('fe-commercial-alert');if(info)info.textContent=errors.length?'No se pudieron consultar algunos datos: '+errors.join(' | '):'';
 render();
 }
