@@ -181,3 +181,10 @@
 .fe-fiscal-company{margin:0;color:#513c25}
 .fe-fiscal-tip{grid-column:1/-1;margin:0}
 .fe-fiscal-warning{background:#fff1d6;border-left:3px solid #916032;padding:8px 10px;color:#5a3620}
+
+.fe-quote-progress li:has(a){padding:0}
+.fe-quote-progress li>a{display:flex;align-items:center;gap:6px;padding:6px 9px;border-radius:20px;text-decoration:none;color:inherit}
+.fe-quote-progress li>a:hover{text-decoration:underline;text-underline-offset:3px}
+.fe-quote-progress li>a:focus-visible{outline:2px solid #edc796;outline-offset:3px}
+.fe-main-panel .fe-quote-base{margin:0;font-size:12px}
+@media(max-width:540px){.fe-quote-progress li>a{padding:5px 7px}}
