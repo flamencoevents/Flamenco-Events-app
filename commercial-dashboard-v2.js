@@ -29,7 +29,9 @@ host.addEventListener('input',e=>{const f=e.target.form;if(f?.hasAttribute('data
 host.addEventListener('click',handleQuoteWizardClick);
 host.addEventListener('submit',prepareReviewRequest);
 host.addEventListener('submit',onSubmit);
-function openSection(){const key=location.hash.slice(1);show([...nav.querySelectorAll('[data-fe-section]')].some(b=>b.dataset.feSection===key)?key:'inicio')}
+function openSection(event){const key=location.hash.slice(1);show(linkedQuoteStep()!==null?'presupuesto':[...nav.querySelectorAll('[data-fe-section]')].some(b=>b.dataset.feSection===key)?key:'inicio');applyLinkedQuoteStep();
+ if(key==='presupuesto'&&/#presupuesto\/paso-[1-7]$/.test(event?.oldURL||'')){const form=host.querySelector('[data-quote-wizard]');if(form)quoteWizardStep(form,0,{focus:false,route:false});}
+}
 window.addEventListener('hashchange',openSection);
 window.addEventListener('pagehide',saveOpenQuoteDraft);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveOpenQuoteDraft();});openSection();
@@ -149,6 +151,7 @@ const REQUEST_SERVICE_LABELS=Object.freeze([
  "Sonorización"
 ]);
 const QUOTE_SERVICE_CODES=Object.freeze({"Guitarra flamenca solista":"1.1","Dúo instrumental flamenco":"1.2","Trío instrumental flamenco":"1.3","Cuarteto instrumental flamenco":"1.4","Dúo Son del Alma":"2.1","Trío Son del Alma":"2.2","Grupo Son del Alma":"2.3","Banda Son del Alma":"2.4","Cuadro de baile Suite Flamenca I":"3.1","Cuadro de baile Suite Flamenca II":"3.2","Cuadro de baile Suite Flamenca III":"3.3","Cuadro de baile Suite Flamenca IV":"3.4","DJ para barra libre":"4.1","Sonorización":"4.2"});
+const QUOTE_FORMATION=Object.freeze({"1.1":"Guitarra flamenca","1.2":"Guitarra y un instrumento: segunda guitarra, percusión, flauta, violín o armónica","1.3":"Guitarra y dos instrumentistas","1.4":"Guitarra y tres instrumentistas","2.1":"Guitarra y voz","2.2":"Guitarra, voz y un instrumento: percusión, flauta, violín o armónica","2.3":"Guitarra, dos voces y percusión","2.4":"Guitarra, dos voces, percusión y teclado","3.1":"Guitarra, voz y una bailaora","3.2":"Guitarra, voz y dos bailaoras","3.3":"Guitarra, voz, una bailaora y percusión","3.4":"Guitarra, voz, dos bailaoras y percusión","4.1":"DJ durante cuatro horas","4.2":"Sonorización sin músicos en directo, por ubicación"});
 const QUOTE_PRODUCT_FAMILIES=Object.freeze({
  '1':'Música instrumental flamenca','2':'Son del Alma','3':'Suite Flamenca','4':'Sonorización y DJ','custom':'Formación a medida'
 });
@@ -189,7 +192,7 @@ function renderQuoteServices(){
    +'<label data-quote-subproduct="'+i+'" hidden>Subproducto<select name="'+name+'" disabled><option value="">Selecciona el subproducto</option></select></label>'
    +'<label data-fe-quote-detail="'+i+'" hidden>Detalle<input name="quote_detail_'+i+'" maxlength="220" disabled placeholder="Formación, pases u otros detalles"></label>'
    +'<label data-fe-quote-price="'+i+'" hidden>Precio final opción '+(i+1)+' (€)<input name="quote_amount_'+i+'" inputmode="decimal" maxlength="10" disabled placeholder="Ej. 1250,50"></label></div>').join('')+'</div>'
-  +'<label>Artistas, pases y duración<textarea name="event_description" maxlength="3800" placeholder="Indica los detalles comunes de la actuación."></textarea></label>';
+  +'<label>Artistas, pases y duración<textarea name="event_description" maxlength="3800" placeholder="Indica los detalles comunes de la actuación."></textarea></label><div class="fe-muted" data-quote-formation aria-live="polite" hidden><strong>Formación artística</strong><ul class="fe-quote-summary"></ul></div>';
 }
 function setQuoteControl(label,enabled,required){
  if(!label)return;label.hidden=!enabled;
@@ -365,7 +368,7 @@ function renderQuoteWizard(){
  const optionPrices=QUOTE_PICKERS.map((_,i)=>'<label data-fe-quote-price="'+i+'" hidden>Precio final opción '+(i+1)+' (€)<input name="quote_amount_'+i+'" inputmode="decimal" maxlength="10" disabled placeholder="Pendiente de calcular"></label>').join('');
  const staff='<p class="fe-muted" data-wiz-staff aria-live="polite">Selecciona los productos para estimar la formación.</p>';
  const extras=renderQuoteClientType()+'<label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label data-fe-quote-total>Precio final conjunto (€)<input name="price" inputmode="decimal" maxlength="10" placeholder="Pendiente de calcular"></label>';
- return '<div class="fe-quote-head"><a href="#inicio" data-wiz-leave>‹ Volver al Panel Comercial</a><h2>Nuevo presupuesto</h2><ol class="fe-quote-progress" aria-label="Pasos del presupuesto">'+QUOTE_STEPS.map((title,i)=>'<li data-step-marker="'+i+'"'+(i===0?' aria-current="step"':'')+'><a href="#fe-quote-step-'+i+'" data-quote-jump="'+i+'"'+(i===0?' aria-current="step"':'')+'><span>'+(i+1)+'</span>'+title+'</a></li>').join('')+'</ol></div>'
+ return '<div class="fe-quote-head"><a href="#inicio" data-wiz-leave>‹ Volver al Panel Comercial</a><h2>Nuevo presupuesto</h2><ol class="fe-quote-progress" aria-label="Pasos del presupuesto">'+QUOTE_STEPS.map((title,i)=>'<li data-step-marker="'+i+'"'+(i===0?' aria-current="step"':'')+'><a href="'+quoteStepLink(i)+'" data-quote-jump="'+i+'"'+(i===0?' aria-current="step"':'')+'><span>'+(i+1)+'</span>'+title+'</a></li>').join('')+'</ol></div>'
  +'<form class="fe-card" data-fe-request="presupuesto" data-quote-wizard data-step="0" novalidate><input type="hidden" name="quote_mode" value="bundle"><input type="hidden" name="quote_wizard" value="1">'
  +quoteStep(0,quoteFields('<label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Fecha del evento<input type="date" name="event_date" required></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Localidad o recinto"></label>'))
  +quoteStep(1,quoteFields('<label>¿Cuántos servicios quiere el cliente?<select name="wizard_services">'+WIZARD_COUNTS+'</select></label><label data-wiz-option-count>¿Cuántas opciones incluimos en el mismo presupuesto?<select name="wizard_options">'+WIZARD_COUNTS+'</select></label><label>Personal técnico adicional (si aplica)<input name="wizard_tech" type="number" min="0" max="30" placeholder="Por confirmar"></label>')+'<p class="fe-muted" data-fe-quote-mode-note aria-live="polite"></p>'+product+staff)
@@ -505,7 +508,7 @@ function setQuoteOwner(id){
  quoteDraftOwner=next;suspendedQuoteDraftOwner=null;
  if(previous!==next&&previous){clearQuoteDraft(previous);if(active==='presupuesto'&&host)host.replaceChildren();}
  if(previous!==next)quoteRates={owner:null,status:'idle',items:new Map()};
- if(next&&active==='presupuesto'&&host){render();void loadQuoteRates();}
+ if(next&&active==='presupuesto'&&host){render();applyLinkedQuoteStep();void loadQuoteRates();}
 }
 function quoteEditorOpen(){
  return active==='presupuesto'&&!!el('fe-commercial-dashboard')?.querySelector('[data-quote-wizard],[data-quote-receipt]');
@@ -548,12 +551,15 @@ function syncQuoteWizard(form){
  form.elements.quote_mode.value=options?'alternatives':'bundle';
  const chooseOptions=form.querySelector('[data-wiz-option-count]');chooseOptions.hidden=qty!==1;form.elements.wizard_options.disabled=qty!==1;
  form.querySelector('[data-fe-quote-mode-note]').textContent=options?'El cliente elegirá una sola opción. Cada una tiene su precio final.':'Los servicios seleccionados se incluyen en un único total.';
- const counts=[];
+ const counts=[],formations=[];
  QUOTE_PICKERS.forEach((key,i)=>{
   const select=form.elements[key],parent=form.elements[QUOTE_PRODUCTS[i]],visible=i<count,slot=select.closest('.fe-quote-pick');
   const family=parent.value,hasFamily=visible&&Object.hasOwn(QUOTE_PRODUCT_FAMILIES,family);
   fillQuoteVariants(select,family);
   const selected=hasFamily&&!!select.value;
+  if(selected){const composition=QUOTE_FORMATION[QUOTE_SERVICE_CODES[select.value]];
+   if(composition)formations.push((options?'Opción ':'Servicio ')+(i+1)+' · '+select.value+': '+composition);
+  }
   const base=slot.querySelector('[data-quote-base]');if(base){base.hidden=!selected;base.textContent=selected?quoteBaseLabel(QUOTE_SERVICE_CODES[select.value]):'';}
   slot.hidden=!visible;parent.disabled=!visible;parent.required=visible;select.disabled=!hasFamily;select.required=hasFamily;
   slot.querySelector('[data-quote-subproduct]').hidden=!hasFamily;
@@ -562,6 +568,12 @@ function syncQuoteWizard(form){
   setQuoteControl(form.querySelector('[data-fe-quote-price="'+i+'"]'),options&&selected,false);
   if(visible){const code=QUOTE_SERVICE_CODES[select.value];counts.push(code&&Object.hasOwn(QUOTE_ARTISTS,code)?QUOTE_ARTISTS[code]:null);}
  });
+ const formation=form.querySelector('[data-quote-formation]');
+ if(formation){
+  const list=formation.querySelector('ul');formation.hidden=formations.length===0;
+  const previous=Array.from(list.children,node=>node.textContent);
+  if(previous.length!==formations.length||previous.some((value,i)=>value!==formations[i]))list.replaceChildren(...formations.map(value=>{const li=document.createElement('li');li.textContent=value;return li;}));
+ }
  setQuoteControl(form.querySelector('[data-fe-quote-total]'),!options,false);
  syncQuoteFiscal(form);
  const tech=form.elements.wizard_tech.value,format=n=>n===null?'formación pendiente':n+' artista'+(n===1?'':'s')+(tech!==''?' · '+(n+Number(tech))+' menús staff orientativos':' · '+n+' menús, sin contar técnicos por confirmar');
@@ -616,7 +628,13 @@ function quoteSummary(d){
   +'<div><h4>Presupuesto</h4>'+pricing+baseNote+'<h4>Gastos registrados</h4>'+ops+(costs.pending.length?'<p class="fe-muted">Pendientes: '+safe(costs.pending.join(', '))+'.</p>':'')+'<p class="fe-muted">Los gastos se muestran aparte; no se vuelven a sumar al precio final ni calculan impuestos o comisiones.</p></div>'
   +'<div class="fe-quote-review-wide"><h4>Datos comerciales y condiciones</h4><dl>'+extraRows.filter(([,v])=>v).map(([k,v])=>pair(k,v)).join('')+'</dl>'+(billing.cashReview==='general_limit_reached'?'<p class="fe-fiscal-warning">El total de alguna operación llega a 1.000 €. Revisa el medio de pago antes de emitir; el límite general se aplica al total de la operación.</p>':billing.cashReview==='amount_pending'?'<p class="fe-muted">El importe está pendiente. Comprueba el límite de efectivo cuando se conozca el total.</p>':'')+'</div></div>';
 }
-function quoteWizardStep(form,i,{focus=true,save=true}={}){
+function quoteStepLink(i){return '#presupuesto/paso-'+(i+1);}
+function linkedQuoteStep(){const match=root.location.hash.match(/^#presupuesto\/paso-([1-7])$/);return match?Number(match[1])-1:null;}
+function applyLinkedQuoteStep(){
+ const i=linkedQuoteStep(),form=el('fe-commercial-dashboard')?.querySelector('[data-quote-wizard]');
+ if(i!==null&&form&&Number(form.dataset.step)!==i)quoteWizardStep(form,i,{focus:false,save:true,route:false});
+}
+function quoteWizardStep(form,i,{focus=true,save=true,route=true}={}){
  form.dataset.step=String(i);
  form.querySelectorAll('[data-quote-step]').forEach(s=>s.hidden=Number(s.dataset.quoteStep)!==i);
  form.closest('#fe-commercial-dashboard')?.querySelectorAll('[data-step-marker]').forEach(s=>{for(const node of [s,s.querySelector('a')].filter(Boolean)){if(Number(s.dataset.stepMarker)===i)node.setAttribute('aria-current','step');else node.removeAttribute('aria-current');}});
@@ -628,6 +646,7 @@ function quoteWizardStep(form,i,{focus=true,save=true}={}){
  }
  if(focus)form.querySelector('[data-quote-step="'+i+'"] h3')?.focus();
  if(save)keepQuoteDraft(form,{touch:true});
+ if(save&&route&&root.location.hash.startsWith('#presupuesto')&&root.location.hash!==quoteStepLink(i))try{root.history.replaceState(root.history.state,'',quoteStepLink(i));}catch{}
 }
 function failQuoteStep(form,message){form.querySelector('#fe-action-note').textContent=message;}
 function validateQuoteStep(form,i){
@@ -657,7 +676,7 @@ async function handleQuoteWizardClick(e){
  const leave=e.target.closest('[data-wiz-leave]');
  if(leave){const draft=root.document.querySelector('[data-quote-wizard][data-dirty="1"]');if(draft){if(!root.confirm('¿Volver al panel y descartar este borrador?')){e.preventDefault();return;}draft.removeAttribute('data-dirty');quoteClosed(quoteDraftOwner,draft.dataset.quoteId,true);clearQuoteDraft(quoteDraftOwner,draft.dataset.quoteId);}return;}
  const jump=e.target.closest('[data-quote-jump]');
- if(jump){const target=Number(jump.dataset.quoteJump),f=jump.closest('#fe-commercial-dashboard')?.querySelector('[data-quote-wizard]');if(f&&Number.isInteger(target)&&target>=0&&target<=QUOTE_LAST_STEP){e.preventDefault();failQuoteStep(f,'');quoteWizardStep(f,target);}return;}
+ if(jump){if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button>0)return;const target=Number(jump.dataset.quoteJump),f=jump.closest('#fe-commercial-dashboard')?.querySelector('[data-quote-wizard]');if(f&&Number.isInteger(target)&&target>=0&&target<=QUOTE_LAST_STEP){e.preventDefault();failQuoteStep(f,'');try{if(root.location.hash!==quoteStepLink(target))root.history.pushState(root.history.state,'',quoteStepLink(target));}catch{}quoteWizardStep(f,target);}return;}
  const action=e.target.closest('[data-wiz-prev],[data-wiz-next],[data-flight-copy]');if(!action)return;
  const form=action.closest('[data-quote-wizard]');if(!form)return;const i=Number(form.dataset.step);
  failQuoteStep(form,'');
