@@ -135,13 +135,7 @@ returns boolean language sql security invoker set search_path = '' as $$
            reminded_at=case when p_result='ACEPTADO_WHATSAPP' then statement_timestamp() else f.reminded_at end
      where f.source_key=p_source_key and f.reminder_claim_id=p_claim_id
        and f.generated_at is not null and not f.is_test and f.reminder_status='ENVIANDO'
-       and ((p_result='ACEPTADO_WHATSAPP' and p_provider_id ~ '^[A-Za-z0-9_-]{1,200}
-    returning 1
-  ) select exists(select 1 from finished)
-$$;
-revoke all on function public.finish_commercial_quote_expiry_claim(text,uuid,text,text) from public, anon, authenticated;
-grant execute on function public.finish_commercial_quote_expiry_claim(text,uuid,text,text) to service_role;
-)
+       and ((p_result='ACEPTADO_WHATSAPP' and p_provider_id ~ '^[A-Za-z0-9_-]{1,200}$')
             or (p_result='REVISAR_ENVIO' and p_provider_id is null))
     returning 1
   ) select exists(select 1 from finished)
