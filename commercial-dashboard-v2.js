@@ -1065,7 +1065,8 @@ async function startQuoteIssue(form,record,spec){
  failQuoteStep(form,'Comprobando si se puede generar este presupuesto sin enviarlo aún…');
  const state=await controller.start({owner,id:record.id,row:record,spec,active:()=>currentIssueForm(form,owner),onReviewing:()=>drawQuoteIssue(form,true)});
  if(!currentIssueForm(form,owner))return {phase:'unavailable'};
- if(state.phase==='unavailable')failQuoteStep(form,'No se pudo comprobar el flujo de generación. El borrador se conserva y no se ha solicitado crear ni enviar un PDF.');
+ if(state.phase==='invalid_form')failQuoteStep(form,'Revisa el cliente, la fecha y el servicio o acorta la descripción y las notas. El borrador se conserva y no se ha solicitado generar ningún PDF.');
+ else if(state.phase==='unavailable')failQuoteStep(form,'No se pudo comprobar el flujo de generación. El borrador se conserva y no se ha solicitado crear ni enviar un PDF.');
  else if(state.phase!=='legacy')drawQuoteIssue(form,true);
  return state;
 }
