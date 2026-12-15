@@ -30,7 +30,9 @@ host.addEventListener('click',handleQuoteWizardClick);
 host.addEventListener('submit',prepareReviewRequest);
 host.addEventListener('submit',onSubmit);
 function openSection(){const key=location.hash.slice(1);show([...nav.querySelectorAll('[data-fe-section]')].some(b=>b.dataset.feSection===key)?key:'inicio')}
-window.addEventListener('hashchange',openSection);openSection();
+window.addEventListener('hashchange',openSection);
+window.addEventListener('pagehide',saveOpenQuoteDraft);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveOpenQuoteDraft();});openSection();
 }
 function visible(mark){for(const b of el('fe-commercial-main-nav').querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.feSection===mark?'page':'false')}
 function show(section){active=section;visible(section);el('fe-commercial-main-nav').hidden=section==='presupuesto';el('fe-commercial-dashboard').hidden=false;el('fe-old-extras').hidden=section!=='otras';render()}
@@ -241,29 +243,30 @@ const QUOTE_BILLING_LABELS=Object.freeze({
  individual_reservation:'Particular · reserva con IVA',
  business_full_invoice:'Empresa · facturación del 100 %'
 });
+function renderQuoteClientType(){
+ return '<label>Tipo de cliente<select name="quote_fiscal_mode" required><option value="">Selecciona el tipo de cliente</option>'
+  +Object.entries(QUOTE_BILLING_LABELS).map(([key,title])=>'<option value="'+key+'">'+safe(title)+'</option>').join('')+'</select></label>';
+}
 function renderQuoteFiscal(){
  return '<fieldset class="fe-quote-detail-group"><legend>Modalidad fiscal</legend><div class="fe-fields">'
- +'<label data-fiscal-individual>Modalidad para particulares<select name="quote_fiscal_mode" required><option value="">Selecciona la modalidad</option><option value="individual_full_invoice">Pago íntegro en efectivo</option><option value="individual_reservation">Reserva con IVA</option></select></label>'
- +'<p class="fe-fiscal-company" data-fiscal-company hidden><strong>Empresa · factura del 100 %</strong><br>Retención profesional de IRPF del 15 % cuando corresponda. Se revisa antes de emitir.</p>'
+ +'<p class="fe-fiscal-company"><strong data-fiscal-selection></strong></p>'
  +'<p class="fe-muted fe-fiscal-tip" data-fiscal-tip aria-live="polite"></p></div></fieldset>'
  +renderQuoteDetails(['Extras, fiscalidad y condiciones'],{omit:['irpf']});
 }
 function syncQuoteFiscal(form){
- const individual=form.querySelector('[data-fiscal-individual]');if(!individual)return;
- const company=form.elements.client_type.value==='Empresa',mode=form.elements.quote_fiscal_mode;
- individual.hidden=company;mode.disabled=company;mode.required=!company;
- form.querySelector('[data-fiscal-company]').hidden=!company;
- const tip=form.querySelector('[data-fiscal-tip]');
- tip.textContent=company?'El 15 % no se descuenta automáticamente: hay que confirmar si procede y su base.'
-  :mode.value==='individual_full_invoice'?'Pagar en efectivo no elimina el IVA. Si el total de la operación llega al límite general de 1.000 €, revisa el método de pago antes de emitir.'
-  :mode.value==='individual_reservation'?'Si la reserva es un anticipo sujeto a IVA, el impuesto se devenga al cobrarla. El resto del servicio mantiene el tratamiento que corresponda.'
-  :'Elige cómo se tramitará este presupuesto particular.';
+ const title=form.querySelector('[data-fiscal-selection]');if(!title)return;
+ const mode=form.elements.quote_fiscal_mode.value;
+ title.textContent=QUOTE_BILLING_LABELS[mode]||'Pendiente de elegir en Datos comerciales';
+ form.querySelector('[data-fiscal-tip]').textContent=mode==='business_full_invoice'?'Se factura el 100 %. Retención profesional del 15 % de IRPF cuando corresponda, previa revisión de su procedencia y base.'
+  :mode==='individual_full_invoice'?'Pagar en efectivo no elimina el IVA. Si el total de la operación llega al límite general de 1.000 €, revisa el método de pago antes de emitir.'
+  :mode==='individual_reservation'?'Si la reserva es un anticipo sujeto a IVA, el impuesto se devenga al cobrarla. El resto del servicio mantiene el tratamiento que corresponda.'
+  :'Selecciona el tipo de cliente en la página anterior.';
 }
+function quoteClientKind(billing){return billing?.mode==='business_full_invoice'?'Empresa':'Particular';}
 function readQuoteBilling(d,spec){
- const client=String(d.get('client_type')||'');
- if(client==='Empresa')return {mode:'business_full_invoice',invoicePercent:100,indicativeProfessionalWithholdingPercent:15,withholdingReview:'required'};
- const mode=String(d.get('quote_fiscal_mode')||'');
- if(client!=='Particular'||!['individual_full_invoice','individual_reservation'].includes(mode))throw Error('Selecciona la modalidad fiscal del cliente particular.');
+ const previousClient=String(d.get('client_type')||''),mode=String(d.get('quote_fiscal_mode')||'');
+ if(mode==='business_full_invoice'||previousClient==='Empresa')return {mode:'business_full_invoice',invoicePercent:100,indicativeProfessionalWithholdingPercent:15,withholdingReview:'required'};
+ if(!['individual_full_invoice','individual_reservation'].includes(mode))throw Error('Selecciona el tipo de cliente en Datos comerciales.');
  if(mode==='individual_reservation')return {mode,vatTreatment:'review_advance_and_balance'};
  const amounts=spec.mode==='alternatives'?spec.lines.map(l=>l.priceCents):[spec.totalCents];
  return {mode,paymentMethod:'cash',vatTreatment:'review_applicable',cashReview:amounts.some(p=>Number.isSafeInteger(p)&&p>=100000)?'general_limit_reached':amounts.some(p=>p===null)?'amount_pending':'check_full_transaction'};
@@ -299,7 +302,7 @@ function requestNotes(d,services){
  const notes=top.concat([
   (isAlt?'Número de opciones: ':'Número de servicios: ')+services.count,
   'Presentación de precios: '+(s?(isAlt?'Precio final por opción, no se suman':'Un único total'):String(d.get('pricing_style')||'')),
-  'Tipo de cliente: '+String(d.get('client_type')||''),...(s?.billing?['Modalidad fiscal: '+QUOTE_BILLING_LABELS[s.billing.mode]]:[]),'Comisión: '+String(d.get('commission')||''),
+  'Tipo de cliente: '+(s?.billing?quoteClientKind(s.billing):String(d.get('client_type')||'')),...(s?.billing?['Modalidad fiscal: '+QUOTE_BILLING_LABELS[s.billing.mode]]:[]),'Comisión: '+String(d.get('commission')||''),
   'Sonido: '+String(d.get('sound')||''),'Tarima: '+String(d.get('stage')||''),'Transporte: '+String(d.get('transport')||''),
   ...(!isAlt?['Importe referencia: '+(s?(s.totalCents===null?'':QUOTE_PRICE.format(s.totalCents/100)):String(d.get('price')||''))]:[]),
   ...(s?(services.detailSummary||[]):['Presupuesto anterior: '+String(d.get('quote_number')||''),'Otros datos: '+String(d.get('request_notes')||'')])
@@ -341,7 +344,7 @@ function renderQuoteWizard(){
  const product=markup.slice(markup.indexOf('<div class="fe-quote-picks">')).replace(/<label data-fe-quote-price="\d"[\s\S]*?<\/label>/g,'');
  const optionPrices=QUOTE_PICKERS.map((_,i)=>'<label data-fe-quote-price="'+i+'" hidden>Precio final opción '+(i+1)+' (€)<input name="quote_amount_'+i+'" inputmode="decimal" maxlength="10" disabled placeholder="Pendiente de calcular"></label>').join('');
  const staff='<p class="fe-muted" data-wiz-staff aria-live="polite">Selecciona los productos para estimar la formación.</p>';
- const extras='<label>Tipo de cliente<select name="client_type"><option>Particular</option><option>Empresa</option></select></label><label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label data-fe-quote-total>Precio final conjunto (€)<input name="price" inputmode="decimal" maxlength="10" placeholder="Pendiente de calcular"></label>';
+ const extras=renderQuoteClientType()+'<label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label data-fe-quote-total>Precio final conjunto (€)<input name="price" inputmode="decimal" maxlength="10" placeholder="Pendiente de calcular"></label>';
  return '<div class="fe-quote-head"><a href="#inicio" data-wiz-leave>‹ Volver al Panel Comercial</a><h2>Nuevo presupuesto</h2><ol class="fe-quote-progress" aria-label="Pasos del presupuesto">'+QUOTE_STEPS.map((title,i)=>'<li data-step-marker="'+i+'"'+(i===0?' aria-current="step"':'')+'><span>'+(i+1)+'</span>'+title+'</li>').join('')+'</ol></div>'
  +'<form class="fe-card" data-fe-request="presupuesto" data-quote-wizard data-step="0" novalidate><input type="hidden" name="quote_mode" value="bundle"><input type="hidden" name="quote_wizard" value="1">'
  +quoteStep(0,quoteFields('<label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Fecha del evento<input type="date" name="event_date" required></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Localidad o recinto"></label>'))
@@ -353,7 +356,7 @@ function renderQuoteWizard(){
  +quoteStep(4,quoteFields(extras+optionPrices))
  +quoteStep(5,renderQuoteFiscal())
  +quoteStep(6,'<div class="fe-quote-recap" data-wiz-recap></div><p class="fe-muted">Confirmar guarda un borrador revisado. No genera ni envía el PDF.</p>')
- +'<p class="fe-muted" role="status" id="fe-action-note"></p><div class="fe-quote-actions"><button type="button" class="fe-alt" data-wiz-prev hidden>Anterior</button><button type="button" data-wiz-next>Siguiente</button><button type="submit" hidden>Confirmar</button></div></form>';
+ +'<p class="fe-muted" data-quote-draft-state aria-live="polite" hidden></p><p class="fe-muted" role="status" id="fe-action-note"></p><div class="fe-quote-actions"><button type="button" class="fe-alt" data-wiz-prev hidden>Anterior</button><button type="button" data-wiz-next>Siguiente</button><button type="submit" hidden>Confirmar</button></div></form>';
 }
 function readWizardPlan(d,lines){
  const get=k=>String(d.get(k)||'').trim();
@@ -391,7 +394,7 @@ function readWizardPlan(d,lines){
  const catalog=lines.map(l=>l.code&&Object.hasOwn(QUOTE_ARTISTS,l.code)?QUOTE_ARTISTS[l.code]:null);
  return {transport,cars,flight,lodgingArtists:whole('lodging_artists',40),technicalCrew:whole('wizard_tech',30),artistCounts:catalog};
 }
-let quoteDraftOwner=null,quoteDraftMemory=null;
+let quoteDraftOwner=null,quoteDraftMemory=null,suspendedQuoteDraftOwner=null;
 const QUOTE_DRAFT_TTL=12*60*60*1000;
 function quoteDraftKey(owner){return 'flamenco-events:staff:quote-session:v1:'+owner;}
 function clearQuoteDraft(owner=quoteDraftOwner){
@@ -404,7 +407,12 @@ function keepQuoteDraft(form){
  const values=Object.fromEntries(Array.from(form.elements).filter(e=>e.name&&['INPUT','SELECT','TEXTAREA'].includes(e.tagName)&&e.type!=='hidden'&&e.type!=='submit').map(e=>[e.name,e.value]));
  const snap={owner:quoteDraftOwner,at:Date.now(),step:Number(form.dataset.step)||0,values};
  quoteDraftMemory=snap;
- try{root.sessionStorage.setItem(quoteDraftKey(quoteDraftOwner),JSON.stringify(snap));}catch{}
+ let persisted=true;
+ try{root.sessionStorage.setItem(quoteDraftKey(quoteDraftOwner),JSON.stringify(snap));}catch{persisted=false;}
+ const label=form.querySelector('[data-quote-draft-state]');if(label){
+  const msg=persisted?'Borrador temporal guardado en esta pestaña.':'El borrador se conserva mientras esta página siga abierta.';
+  if(label.textContent!==msg)label.textContent=msg;label.hidden=false;
+ }
 }
 function restoreQuoteDraft(form){
  if(!form||!quoteDraftOwner||form.dataset.quoteOwner===quoteDraftOwner)return;
@@ -414,8 +422,8 @@ function restoreQuoteDraft(form){
  if(!value||value.owner!==quoteDraftOwner)return;
  if(!Number.isFinite(value.at)||Date.now()-value.at>QUOTE_DRAFT_TTL||!value.values||typeof value.values!=='object'){clearQuoteDraft();return;}
  for(const field of form.elements){
-  if(!field.name||!['INPUT','SELECT','TEXTAREA'].includes(field.tagName)||field.type==='hidden'||!Object.hasOwn(value.values,field.name))continue;
-  const raw=value.values[field.name];
+  if(!field.name||!['INPUT','SELECT','TEXTAREA'].includes(field.tagName)||field.type==='hidden'||(!Object.hasOwn(value.values,field.name)&&!(field.name==='quote_fiscal_mode'&&value.values.client_type==='Empresa')))continue;
+  const raw=field.name==='quote_fiscal_mode'&&value.values.client_type==='Empresa'?'business_full_invoice':value.values[field.name];
   if(typeof raw!=='string'||raw.length>5000)continue;
   if(field.tagName==='SELECT'&&!Array.from(field.options).some(option=>option.value===raw))continue;
   field.value=raw;
@@ -424,13 +432,27 @@ function restoreQuoteDraft(form){
  syncQuoteWizard(form);
  const step=Number.isInteger(value.step)?Math.max(0,Math.min(QUOTE_LAST_STEP,value.step)):0;
  quoteWizardStep(form,step,{focus:false,save:false});
+ const label=form.querySelector('[data-quote-draft-state]');if(label){label.textContent='Borrador temporal recuperado en esta pestaña.';label.hidden=false;}
+}
+function saveOpenQuoteDraft(){
+ const form=el('fe-commercial-dashboard')?.querySelector('form[data-quote-wizard]');
+ if(form)keepQuoteDraft(form);
+}
+function suspendQuoteOwner(){
+ if(!quoteDraftOwner)return;
+ saveOpenQuoteDraft();
+ suspendedQuoteDraftOwner=quoteDraftOwner;quoteDraftOwner=null;
+ if(active==='presupuesto')el('fe-commercial-dashboard')?.replaceChildren();
 }
 function setQuoteOwner(id){
- const next=typeof id==='string'&&id?id:null,previous=quoteDraftOwner;
+ const next=typeof id==='string'&&id?id:null,previous=quoteDraftOwner||suspendedQuoteDraftOwner;
  const host=el('fe-commercial-dashboard');
- quoteDraftOwner=next;
+ quoteDraftOwner=next;suspendedQuoteDraftOwner=null;
  if(previous!==next&&previous){clearQuoteDraft(previous);if(active==='presupuesto'&&host)host.replaceChildren();}
  if(next&&active==='presupuesto'&&host)render();
+}
+function quoteEditorOpen(){
+ return active==='presupuesto'&&!!el('fe-commercial-dashboard')?.querySelector('[data-quote-wizard],[data-quote-receipt]');
 }
 function syncQuoteWizard(form){
  if(!form?.hasAttribute('data-quote-wizard'))return;
@@ -492,7 +514,7 @@ function quoteSummary(d){
  const ops=costs.items.length?'<dl>'+costs.items.map(r=>pair(r.label,eur(r.value))).join('')+pair('Subtotal de gastos registrados',eur(costs.knownCents))+'</dl>':'<p class="fe-muted">No hay importes de gastos registrados.</p>';
  const routes=(plan.cars||[]).map((car,i)=>pair('Vehículo '+(i+1),car.origin+(car.km===null?' · Km pendientes':' · '+car.km+' km de ida'))).join('');
  const f=plan.flight?pair('Vuelos',plan.flight.from+' → '+plan.flight.to+' · '+plan.flight.out+' / '+plan.flight.back+' · '+plan.flight.pax+' viajeros'):'';
- const extraRows=[['Tipo de cliente',val('client_type')],['Comisión wedding',val('commission')],['Sonido e iluminación',val('sound')],['Tarima',val('stage')],['Descripción de extras',details.extras_text],['Modalidad fiscal',QUOTE_BILLING_LABELS[billing.mode]],['IVA',details.vat?'Revisar antes de emitir':billing.mode==='individual_reservation'?'Reserva anticipada; revisar también el resto del servicio':'Según la operación, no el medio de pago'],...(billing.mode==='business_full_invoice'?[['Importe a facturar','100 % del presupuesto'],['IRPF','15 % profesional, cuando proceda y previa revisión']]:[]),['Facturación',details.invoice_details],['Condiciones',details.conditions],['Artistas, pases y duración',val('event_description')]];
+ const extraRows=[['Tipo de cliente',quoteClientKind(billing)],['Comisión wedding',val('commission')],['Sonido e iluminación',val('sound')],['Tarima',val('stage')],['Descripción de extras',details.extras_text],['Modalidad fiscal',QUOTE_BILLING_LABELS[billing.mode]],['IVA',details.vat?'Revisar antes de emitir':billing.mode==='individual_reservation'?'Reserva anticipada; revisar también el resto del servicio':'Según la operación, no el medio de pago'],...(billing.mode==='business_full_invoice'?[['Importe a facturar','100 % del presupuesto'],['IRPF','15 % profesional, cuando proceda y previa revisión']]:[]),['Facturación',details.invoice_details],['Condiciones',details.conditions],['Artistas, pases y duración',val('event_description')]];
  const staff=plan.artistCounts?.length
   ?(spec.mode==='alternatives'?plan.artistCounts.map((n,i)=>'Opción '+(i+1)+': '+(n===null?'por determinar':n)).join(' · '):plan.artistCounts.includes(null)?'Por determinar':String(plan.artistCounts.reduce((a,b)=>a+b,0)))+(plan.technicalCrew!=null?' · Técnicos adicionales: '+plan.technicalCrew:''):'Por determinar';
  return '<div class="fe-quote-review-grid"><div><h4>Datos del evento</h4><dl>'+pair('Cliente',val('client_name'))+pair('Fecha',dateHuman(val('event_date')))+pair('Lugar',val('venue'))+pair('Artistas estimados',staff)+pair('Transporte',plan.transport||'Por determinar')+routes+f+pair('Artistas con alojamiento',plan.lodgingArtists??'Por determinar')+(Number.isInteger(details.nights)?pair('Noches',details.nights):'')+'</dl></div>'
@@ -729,5 +751,5 @@ function openLedger(year,sourceRow){
  const form=[...document.querySelectorAll('[data-fe-assign-ledger]')].find(x=>x.dataset.feAssignLedger===year+'-'+sourceRow);
  if(form){const panel=form.closest('details');if(panel)panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'center'});}
 }
-root.FECommercialDashboard={init,load,openLedger,clearAccountLinks,setQuoteOwner};
+root.FECommercialDashboard={init,load,openLedger,clearAccountLinks,setQuoteOwner,suspendQuoteOwner,quoteEditorOpen,saveOpenQuoteDraft};
 })(window);

@@ -23,7 +23,7 @@ test('quote shows three service/option slots, 14 labels, and separate logistics 
  assert.equal((html.match(/name="transport"/g)||[]).length,1);
  assert.equal((html.match(/name="commission"/g)||[]).length,1);
  assert.doesNotMatch(html,/Número de presupuesto anterior/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-borrador-pestana/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-tipos-cliente/);
 });
 test('three services keep one total and are not passed to the incompatible bot',()=>{
  const row=saved({quote_mode:'bundle',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',catalog_third:'Sonorización',price:'1850,25',event_description:'Dos pases'});
@@ -119,7 +119,7 @@ test('diet allowances belong to page 4; extras and tax appear only on page 6',()
  assert.match(screen(4),/name="quote_meal_count"/);
  assert.match(screen(4),/name="quote_meals"/);
  assert.doesNotMatch(screen(4),/name="quote_extras"|name="quote_vat"/);
- assert.match(screen(5),/name="client_type"/);
+ assert.match(screen(5),/name="quote_fiscal_mode"/);
  assert.match(screen(5),/name="price"/);
  assert.match(screen(6),/name="quote_extras"/);
  assert.match(screen(6),/name="quote_vat"/);
@@ -138,5 +138,13 @@ test('the three billing modes preserve user-entered prices and do not infer tax 
  const company=api.quoteSpecRecord(saved({...base,client_type:'Empresa',quote_fiscal_mode:'individual_full_invoice'}));
  assert.equal(company.billing.mode,'business_full_invoice');assert.equal(company.billing.invoicePercent,100);assert.equal(company.billing.indicativeProfessionalWithholdingPercent,15);
  assert.equal(company.billing.withholdingReview,'required');assert.equal(company.totalCents,100000);
- assert.throws(()=>saved({...base,quote_fiscal_mode:''}),/modalidad fiscal/);
+ assert.throws(()=>saved({...base,quote_fiscal_mode:''}),/tipo de cliente/);
+});
+test('step five offers exactly three client modes; step six has no second selector',()=>{
+ const html=api.renderRequest('presupuesto');
+ const select=html.match(/<select name="quote_fiscal_mode" required>([\s\S]*?)<\/select>/)[1];
+ assert.deepEqual(Array.from(select.matchAll(/<option value="([^"]+)"/g),m=>m[1]),['individual_full_invoice','individual_reservation','business_full_invoice']);
+ assert.equal((html.match(/name="quote_fiscal_mode"/g)||[]).length,1);
+ const company=api.quoteSpecRecord(saved({quote_wizard:'1',catalog_service:'Dúo Son del Alma',quote_fiscal_mode:'business_full_invoice'}));
+ assert.equal(company.billing.mode,'business_full_invoice');
 });
