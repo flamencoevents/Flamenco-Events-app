@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const source=fs.readFileSync('commercial-dashboard-v2.js','utf8');
 const staff=fs.readFileSync('staff.html','utf8');
 const ctx={window:{}};
-vm.runInNewContext(source.replace('})(window);','root.check={renderRequest,collectRequestServices,formatRequest,requestNotes,quoteSpecRecord,usesLegacyQuote,renderSavedRequest};})(window);'),ctx);
+vm.runInNewContext(source.replace('})(window);','root.check={renderRequest,collectRequestServices,formatRequest,requestNotes,quoteSpecRecord,usesLegacyQuote,renderSavedRequest,quoteSummary,quoteCostPreview};})(window);'),ctx);
 const api=ctx.window.check;
 const form=(data)=>new URLSearchParams(data);
 const saved=(data)=>{
@@ -23,7 +23,7 @@ test('quote shows three service/option slots, 14 labels, and separate logistics 
  assert.equal((html.match(/name="transport"/g)||[]).length,1);
  assert.equal((html.match(/name="commission"/g)||[]).length,1);
  assert.doesNotMatch(html,/Número de presupuesto anterior/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-pasos/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-siete-pasos/);
 });
 test('three services keep one total and are not passed to the incompatible bot',()=>{
  const row=saved({quote_mode:'bundle',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',catalog_third:'Sonorización',price:'1850,25',event_description:'Dos pases'});
@@ -96,4 +96,33 @@ test('wizard plan saves car estimates, flight data and hotel separately, with no
  const plain=saved({quote_wizard:'1',catalog_service:'Dúo Son del Alma',transport:'Por determinar'});
  assert.equal(api.formatRequest(plain),'');
  assert.throws(()=>saved({quote_wizard:'1',catalog_service:'Sonorización',transport:'Avión',flight_from:'OVD',flight_to:'OVD'}),/aeropuertos diferentes/);
+});
+
+test('step seven shows known expenses separately from the independently quoted options',()=>{
+ const d=form({quote_wizard:'1',quote_mode:'alternatives',catalog_service:'Dúo Son del Alma',catalog_second:'Sonorización',quote_amount_0:'1250,50',quote_amount_1:'800',transport:'Coche',car_count:'2',car_origin_0:'Jerez',car_km_0:'100',car_rate_0:'7',car_fuel_0:'1,60',car_origin_1:'Cádiz',lodging_artists:'2',quote_hotel:'49',quote_meals:'32,50',quote_extras:'15',quote_vat:'review',client_name:'<nombre>',venue:'Lugar ficticio',event_date:'2027-06-10'});
+ const spec=api.collectRequestServices(d,'presupuesto').spec,info=api.quoteCostPreview(spec);
+ assert.equal(info.knownCents,11890);
+ assert.ok(info.pending.includes('Combustible · vehículo 2'));
+ const summary=api.quoteSummary(d);
+ assert.match(summary,/118,90/);assert.match(summary,/1250,50/);assert.match(summary,/800,00/);
+ assert.doesNotMatch(summary,/2050,50|Total conjunto|<nombre>/);
+ assert.match(summary,/&lt;nombre&gt;/);
+ assert.match(summary,/Los precios no se suman/);
+ const single=form({quote_wizard:'1',catalog_service:'Sonorización',price:'900',lodging_artists:'0',quote_extras:'25'});
+ assert.match(api.quoteSummary(single),/Precio final conjunto[\s\S]*900,00/);
+ assert.doesNotMatch(api.quoteSummary(single),/925,00/);
+});
+test('diet allowances belong to page 4; extras and tax appear only on page 6',()=>{
+ const html=api.renderRequest('presupuesto');
+ const screen=n=>html.match(new RegExp('data-quote-step="'+(n-1)+'"[\\s\\S]*?<\\/section>'))[0];
+ assert.match(screen(4),/Alojamiento y dietas/);
+ assert.match(screen(4),/name="quote_meal_count"/);
+ assert.match(screen(4),/name="quote_meals"/);
+ assert.doesNotMatch(screen(4),/name="quote_extras"|name="quote_vat"/);
+ assert.match(screen(5),/name="client_type"/);
+ assert.match(screen(5),/name="price"/);
+ assert.match(screen(6),/name="quote_extras"/);
+ assert.match(screen(6),/name="quote_vat"/);
+ assert.match(screen(7),/data-wiz-recap/);
+ assert.match(html,/<button type="submit" hidden>Confirmar<\/button>/);
 });
