@@ -75,3 +75,33 @@
  .fe-main-panel form[data-fe-request="presupuesto"] :is(input,select,textarea){min-height:44px;font-size:16px}
  .fe-main-panel form[data-fe-request="presupuesto"]>button{width:100%}
 }
+
+/* Relieve y estados de interacción de Nuevo presupuesto. */
+.fe-main-panel form[data-fe-request="presupuesto"]{
+ background:linear-gradient(155deg,#fffcf8 0%,#fbf5ec 100%);
+ border-color:#e4d3bf;
+ box-shadow:inset 0 2px 0 #f1dfca,0 3px 7px rgba(89,52,29,.07),0 12px 30px rgba(89,52,29,.11);
+}
+.fe-main-panel form[data-fe-request="presupuesto"] select{
+ box-shadow:0 1px 2px rgba(89,52,29,.06);
+ cursor:pointer;
+ transition:background-color .15s ease,border-color .15s ease,box-shadow .15s ease;
+}
+@media(hover:hover){
+ .fe-main-panel form[data-fe-request="presupuesto"] select:hover{border-color:#a57950}
+}
+.fe-main-panel form[data-fe-request="presupuesto"] select:has(option:checked:not(:first-child)){
+ background-color:#f6e5d7!important;
+ border-color:#b78360;
+ box-shadow:inset 3px 0 0 #b78360;
+}
+.fe-main-panel form[data-fe-request="presupuesto"] select:focus{
+ background-color:#fff1d6!important;
+ border-color:#916032;
+ outline:2px solid #916032;
+ outline-offset:2px;
+}
+.fe-main-panel form[data-fe-request="presupuesto"] label:focus-within{color:#684725}
+@media(prefers-reduced-motion:reduce){
+ .fe-main-panel form[data-fe-request="presupuesto"] select{transition:none}
+}
