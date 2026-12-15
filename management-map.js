@@ -52,9 +52,10 @@
    const node=document.createElement('div');node.className='map-node slot-'+slots[i];map.append(node);
    for(const [label,url] of links){const a=document.createElement('a');a.href=url.startsWith('#')?url:'./'+url;a.textContent=label;node.append(a);}
    const edge=document.createElementNS(svg.namespaceURI,'g');
-   const line=document.createElementNS(svg.namespaceURI,'line');
-   const tip=document.createElementNS(svg.namespaceURI,'circle');
-   tip.setAttribute('r','2.5');
+   const line=document.createElementNS(svg.namespaceURI,'path');
+   line.setAttribute('class','map-branch');
+   const tip=document.createElementNS(svg.namespaceURI,'path');
+   tip.setAttribute('class','map-arrow');
    edge.append(line,tip);
    svg.append(edge);
    node.addEventListener('pointerenter',event=>{
@@ -82,12 +83,13 @@
     const inset=Math.min(rect.width/(2*Math.abs(dx)),rect.height/(2*Math.abs(dy)));
     const end=Math.max(0,1-inset);
     const start=Math.min(end,(center.width/2+3)/distance);
-    line.setAttribute('x1',x+dx*start);
-    line.setAttribute('y1',y+dy*start);
-    line.setAttribute('x2',x+dx*end);
-    line.setAttribute('y2',y+dy*end);
-    tip.setAttribute('cx',x+dx*end);
-    tip.setAttribute('cy',y+dy*end);
+    const xx=x+dx*start, yy=y+dy*start, ex=x+dx*end, ey=y+dy*end;
+    const bend=Math.min(9,Math.max(1,(end-start)*distance/14));
+    const bx=(xx+ex)/2-dy/distance*bend, by=(yy+ey)/2+dx/distance*bend;
+    line.setAttribute('d',`M${xx},${yy} Q${bx},${by} ${ex},${ey}`);
+    const len=Math.hypot(ex-bx,ey-by)||1, ux=(ex-bx)/len, uy=(ey-by)/len;
+    const l=Math.min(8,(end-start)*distance/2), w=l*.53;
+    tip.setAttribute('d',`M${ex-ux*l-uy*w},${ey-uy*l+ux*w} L${ex},${ey} L${ex-ux*l+uy*w},${ey-uy*l-ux*w}`);
    }
   }
   observer=new ResizeObserver(connect);

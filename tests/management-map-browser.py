@@ -58,7 +58,8 @@ def geometry(page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.url
     for a,b in itertools.combinations(boxes,2):
         assert a[2]<=b[0]+1 or b[2]<=a[0]+1 or a[3]<=b[1]+1 or b[3]<=a[1]+1, (page.url,a,b)
-    expect(page.locator('.management-map line')).to_have_count(len(boxes)-1)
+    expect(page.locator('.management-map .map-branch')).to_have_count(len(boxes)-1)
+    expect(page.locator('.management-map .map-arrow')).to_have_count(len(boxes)-1)
 
 
 def run(output):
@@ -78,10 +79,10 @@ def run(output):
             # Each focus or hover must highlight the connector for that exact node.
             first = page.get_by_role('link', name='Administración', exact=True)
             branch = page.locator('.management-map svg g').first
-            normal_width = branch.locator('line').evaluate('el => getComputedStyle(el).strokeWidth')
+            normal_width = branch.locator('.map-branch').evaluate('el => getComputedStyle(el).strokeWidth')
             first.focus()
             expect(branch).to_have_class('focused')
-            expect(branch.locator('line')).to_have_css('stroke-width', '2px')
+            expect(branch.locator('.map-branch')).to_have_css('stroke-width', '2px')
             assert normal_width != '2px'
             page.locator('.map-hub').focus()
             expect(branch).not_to_have_class('focused')
