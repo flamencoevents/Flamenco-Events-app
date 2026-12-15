@@ -14,16 +14,19 @@ const saved=(data)=>{
 };
 test('quote shows three service/option slots, 14 labels, and separate logistics controls',()=>{
  const html=api.renderRequest('presupuesto');
- const first=html.match(/<select name="catalog_service" required>([\s\S]*?)<\/select>/)[1];
- assert.equal((first.match(/<option>/g)||[]).length,14);
- assert.doesNotMatch(first,/€|https:\/\/|@/);
+ const first=html.match(/<select name="quote_product_0" required>([\s\S]*?)<\/select>/)[1];
+ assert.equal((first.match(/<option value="\d">/g)||[]).length,4);
+ assert.match(first,/Son del Alma/);
+ assert.doesNotMatch(first,/Dúo Son del Alma|€|https:\/\/|@/);
+ assert.match(html,/data-quote-subproduct="0" hidden/);
+ assert.match(html,/<select name="catalog_service" disabled>/);
  for(const name of ['quote_mode','catalog_third','quote_amount_2','car_origin_0','car_km_0','car_rate_0','car_fuel_0','flight_from','flight_to','flight_quote','quote_tolls','quote_nights','quote_hotel','quote_meals','quote_extras','quote_vat','quote_fiscal_mode','quote_invoice_details','quote_conditions']){
   assert.match(html,new RegExp('name="'+name+'"'));
  }
  assert.equal((html.match(/name="transport"/g)||[]).length,1);
  assert.equal((html.match(/name="commission"/g)||[]).length,1);
  assert.doesNotMatch(html,/Número de presupuesto anterior/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-navegacion/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-subproductos/);
 });
 test('three services keep one total and are not passed to the incompatible bot',()=>{
  const row=saved({quote_mode:'bundle',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',catalog_third:'Sonorización',price:'1850,25',event_description:'Dos pases'});
@@ -166,4 +169,13 @@ test('retry of the same draft confirms exactly one matching row for its owner',a
  assert.equal((await api.persistQuoteRequest(record,true)).data.id,'fixture');
  assert.deepEqual(queries,[['id','fixture'],['created_by','verified-fixture']]);
  await assert.rejects(api.persistQuoteRequest({...record,venue:'Otro'},true),/ya se confirmó/);
+});
+test('the chosen leaf belongs to its product and is the price key',()=>{
+ const row=saved({quote_product_0:'2',catalog_service:'Dúo Son del Alma',quote_product_1:'4',catalog_second:'Sonorización'});
+ const spec=api.quoteSpecRecord(row);
+ assert.deepEqual(Array.from(spec.lines,l=>[l.productFamily,l.code]),[['2','2.1'],['4','4.2']]);
+ assert.throws(()=>saved({quote_product_0:'2',catalog_service:'Sonorización'}),/subproducto/);
+ assert.throws(()=>saved({quote_product_0:'2'}),/subproducto/);
+ const custom=api.quoteSpecRecord(saved({quote_product_0:'custom',catalog_service:'custom',quote_detail_0:'Adaptación ficticia'}));
+ assert.equal(custom.lines[0].productFamily,'custom');assert.equal(custom.lines[0].code,null);
 });
