@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const source=fs.readFileSync('commercial-dashboard-v2.js','utf8');
 const staff=fs.readFileSync('staff.html','utf8');
 const ctx={window:{}};
-vm.runInNewContext(source.replace('})(window);','root.check={renderRequest,collectRequestServices,formatRequest,requestNotes,quoteSpecRecord,usesLegacyQuote,renderSavedRequest,quoteSummary,quoteCostPreview};})(window);'),ctx);
+vm.runInNewContext(source.replace('})(window);','root.check={renderRequest,collectRequestServices,formatRequest,requestNotes,quoteSpecRecord,usesLegacyQuote,renderSavedRequest,quoteSummary,quoteCostPreview,setRates:(owner,prices)=>{quoteDraftOwner=owner;quoteRates={owner,status:"ready",items:new Map(prices)}},persistQuoteRequest,mockDb:db=>{database=db}};})(window);'),ctx);
 const api=ctx.window.check;
 const form=(data)=>new URLSearchParams(data);
 const saved=(data)=>{
@@ -23,7 +23,7 @@ test('quote shows three service/option slots, 14 labels, and separate logistics 
  assert.equal((html.match(/name="transport"/g)||[]).length,1);
  assert.equal((html.match(/name="commission"/g)||[]).length,1);
  assert.doesNotMatch(html,/Número de presupuesto anterior/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-tipos-cliente/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-navegacion/);
 });
 test('three services keep one total and are not passed to the incompatible bot',()=>{
  const row=saved({quote_mode:'bundle',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',catalog_third:'Sonorización',price:'1850,25',event_description:'Dos pases'});
@@ -147,4 +147,23 @@ test('step five offers exactly three client modes; step six has no second select
  assert.equal((html.match(/name="quote_fiscal_mode"/g)||[]).length,1);
  const company=api.quoteSpecRecord(saved({quote_wizard:'1',catalog_service:'Dúo Son del Alma',quote_fiscal_mode:'business_full_invoice'}));
  assert.equal(company.billing.mode,'business_full_invoice');
+});
+test('step markers are seven real links',()=>{
+ const html=api.renderRequest('presupuesto');
+ assert.equal((html.match(/<a href="#fe-quote-step-\d" data-quote-jump="\d"/g)||[]).length,7);
+});
+test('authenticated price references stay separate from the final total',()=>{
+ api.setRates('fictional-admin',[['2.1',74035],['4.1',51022]]);
+ const opt=form({quote_wizard:'1',quote_mode:'alternatives',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',quote_amount_0:'1250',quote_amount_1:'800',quote_fiscal_mode:'individual_reservation'});
+ const o=api.quoteSummary(opt);assert.match(o,/740,35/);assert.match(o,/510,22/);assert.doesNotMatch(o,/1250,57/);
+ const combined=form({quote_wizard:'1',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',price:'1560,25',quote_fiscal_mode:'individual_reservation'});
+ const c=api.quoteSummary(combined);assert.match(c,/Subtotal de catálogo[\s\S]*1250,57/);assert.match(c,/Precio final conjunto[\s\S]*1560,25/);
+});
+test('retry of the same draft confirms exactly one matching row for its owner',async()=>{
+ const record={id:'fixture',kind:'presupuesto',client_name:'Prueba',venue:'Ensayo',event_date:'2027-01-02',event_description:'Dúo',request_notes:'Detalle',created_by:'verified-fixture'};
+ let queries=[];
+ api.mockDb({from:()=>({insert:()=>({select:()=>({single:async()=>({error:{code:'23505'}})})}),select:()=>({eq:(name,v)=>{queries.push([name,v]);return {eq:(n,w)=>{queries.push([n,w]);return {maybeSingle:async()=>({data:record})};}};}})})});
+ assert.equal((await api.persistQuoteRequest(record,true)).data.id,'fixture');
+ assert.deepEqual(queries,[['id','fixture'],['created_by','verified-fixture']]);
+ await assert.rejects(api.persistQuoteRequest({...record,venue:'Otro'},true),/ya se confirmó/);
 });

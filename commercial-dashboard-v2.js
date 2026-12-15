@@ -24,8 +24,8 @@ const link=document.createElement('a');link.href=signed.data.signedUrl;link.targ
 }catch(error){const output=button.closest('details')?.querySelector('.fe-upload-feedback');if(output)output.textContent='Error al abrir: '+(error.message||'Error de conexión')}
 finally{button.disabled=false}
 });
-host.addEventListener('change',e=>{if(e.target.id==='fe-year-closed'){yearClosed=Number(e.target.value);render();return;} syncQuoteWizard(e.target.form);if(e.target.form?.hasAttribute('data-quote-wizard')){e.target.form.dataset.dirty='1';keepQuoteDraft(e.target.form);}});
-host.addEventListener('input',e=>{const f=e.target.form;if(f?.hasAttribute('data-quote-wizard')){f.dataset.dirty='1';syncQuoteWizard(f);keepQuoteDraft(f);}});
+host.addEventListener('change',e=>{if(e.target.id==='fe-year-closed'){yearClosed=Number(e.target.value);render();return;} syncQuoteWizard(e.target.form);if(e.target.form?.hasAttribute('data-quote-wizard')){e.target.form.dataset.dirty='1';keepQuoteDraft(e.target.form,{touch:true});}});
+host.addEventListener('input',e=>{const f=e.target.form;if(f?.hasAttribute('data-quote-wizard')){f.dataset.dirty='1';syncQuoteWizard(f);keepQuoteDraft(f,{touch:true});}});
 host.addEventListener('click',handleQuoteWizardClick);
 host.addEventListener('submit',prepareReviewRequest);
 host.addEventListener('submit',onSubmit);
@@ -35,7 +35,7 @@ window.addEventListener('pagehide',saveOpenQuoteDraft);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveOpenQuoteDraft();});openSection();
 }
 function visible(mark){for(const b of el('fe-commercial-main-nav').querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.feSection===mark?'page':'false')}
-function show(section){active=section;visible(section);el('fe-commercial-main-nav').hidden=section==='presupuesto';el('fe-commercial-dashboard').hidden=false;el('fe-old-extras').hidden=section!=='otras';render()}
+function show(section){active=section;visible(section);el('fe-commercial-main-nav').hidden=section==='presupuesto';el('fe-commercial-dashboard').hidden=false;el('fe-old-extras').hidden=section!=='otras';render();if(section==='presupuesto')void loadQuoteRates();}
 function validClosed(row){return row.event_date&&/^20\d{2}-\d{2}-\d{2}$/.test(row.event_date)}
 function allClosedInYear(yr){return closed.filter(x=>Number(x.year)===yr&&validClosed(x)).sort((a,b)=>String(a.event_date).localeCompare(String(b.event_date)))}
 function dateHuman(s){if(!s)return 'Sin fecha';const p=s.split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:s}
@@ -341,11 +341,11 @@ function quoteVehicle(i){
 function quoteFields(html){return '<div class="fe-fields">'+html+'</div>';}
 function renderQuoteWizard(){
  const markup=renderQuoteServices();
- const product=markup.slice(markup.indexOf('<div class="fe-quote-picks">')).replace(/<label data-fe-quote-price="\d"[\s\S]*?<\/label>/g,'');
+ const product=markup.slice(markup.indexOf('<div class="fe-quote-picks">')).replace(/<label data-fe-quote-price="(\d)"[\s\S]*?<\/label>/g,(_,i)=>'<p class="fe-muted fe-quote-base" data-quote-base="'+i+'" hidden></p>');
  const optionPrices=QUOTE_PICKERS.map((_,i)=>'<label data-fe-quote-price="'+i+'" hidden>Precio final opción '+(i+1)+' (€)<input name="quote_amount_'+i+'" inputmode="decimal" maxlength="10" disabled placeholder="Pendiente de calcular"></label>').join('');
  const staff='<p class="fe-muted" data-wiz-staff aria-live="polite">Selecciona los productos para estimar la formación.</p>';
  const extras=renderQuoteClientType()+'<label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label data-fe-quote-total>Precio final conjunto (€)<input name="price" inputmode="decimal" maxlength="10" placeholder="Pendiente de calcular"></label>';
- return '<div class="fe-quote-head"><a href="#inicio" data-wiz-leave>‹ Volver al Panel Comercial</a><h2>Nuevo presupuesto</h2><ol class="fe-quote-progress" aria-label="Pasos del presupuesto">'+QUOTE_STEPS.map((title,i)=>'<li data-step-marker="'+i+'"'+(i===0?' aria-current="step"':'')+'><span>'+(i+1)+'</span>'+title+'</li>').join('')+'</ol></div>'
+ return '<div class="fe-quote-head"><a href="#inicio" data-wiz-leave>‹ Volver al Panel Comercial</a><h2>Nuevo presupuesto</h2><ol class="fe-quote-progress" aria-label="Pasos del presupuesto">'+QUOTE_STEPS.map((title,i)=>'<li data-step-marker="'+i+'"'+(i===0?' aria-current="step"':'')+'><a href="#fe-quote-step-'+i+'" data-quote-jump="'+i+'"'+(i===0?' aria-current="step"':'')+'><span>'+(i+1)+'</span>'+title+'</a></li>').join('')+'</ol></div>'
  +'<form class="fe-card" data-fe-request="presupuesto" data-quote-wizard data-step="0" novalidate><input type="hidden" name="quote_mode" value="bundle"><input type="hidden" name="quote_wizard" value="1">'
  +quoteStep(0,quoteFields('<label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Fecha del evento<input type="date" name="event_date" required></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Localidad o recinto"></label>'))
  +quoteStep(1,quoteFields('<label>¿Cuántos servicios quiere el cliente?<select name="wizard_services">'+WIZARD_COUNTS+'</select></label><label data-wiz-option-count>¿Cuántas opciones incluimos en el mismo presupuesto?<select name="wizard_options">'+WIZARD_COUNTS+'</select></label><label>Personal técnico adicional (si aplica)<input name="wizard_tech" type="number" min="0" max="30" placeholder="Por confirmar"></label>')+'<p class="fe-muted" data-fe-quote-mode-note aria-live="polite"></p>'+product+staff)
@@ -396,31 +396,59 @@ function readWizardPlan(d,lines){
 }
 let quoteDraftOwner=null,quoteDraftMemory=null,suspendedQuoteDraftOwner=null;
 const QUOTE_DRAFT_TTL=12*60*60*1000;
+const QUOTE_UUID=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 function quoteDraftKey(owner){return 'flamenco-events:staff:quote-session:v1:'+owner;}
-function clearQuoteDraft(owner=quoteDraftOwner){
+function quoteBrowserKey(owner){return 'flamenco-events:staff:quote-browser:v1:'+owner;}
+function quoteClosed(owner,id,mark=false){
+ if(!owner||!QUOTE_UUID.test(id||''))return false;
+ try{
+  const k='flamenco-events:staff:quote-closed:v1:'+owner,raw=JSON.parse(root.localStorage.getItem(k))||{};
+  const recent=Object.fromEntries(Object.entries(raw).filter(([key,at])=>QUOTE_UUID.test(key)&&Number.isFinite(at)&&Date.now()-at<=QUOTE_DRAFT_TTL).slice(-20));
+  const closed=Object.hasOwn(recent,id);
+  if(mark){recent[id]=Date.now();root.localStorage.setItem(k,JSON.stringify(recent));}
+  return closed;
+ }catch{return false;}
+}
+function readQuoteSnapshot(owner,shared){
+ try{return JSON.parse(shared?root.localStorage.getItem(quoteBrowserKey(owner)):root.sessionStorage.getItem(quoteDraftKey(owner)));}catch{return null;}
+}
+function currentQuoteSnapshot(value,owner){
+ return value&&value.owner===owner&&Number.isFinite(value.at)&&Date.now()-value.at<=QUOTE_DRAFT_TTL&&value.values&&typeof value.values==='object'&&!quoteClosed(owner,value.id);
+}
+function clearQuoteDraft(owner=quoteDraftOwner,id=null){
  if(!owner)return;
- if(quoteDraftMemory?.owner===owner)quoteDraftMemory=null;
+ if(quoteDraftMemory?.owner===owner&&(!id||quoteDraftMemory.id===id))quoteDraftMemory=null;
+ try{const local=readQuoteSnapshot(owner,true);if(!id||local?.id===id||!local?.id)root.localStorage.removeItem(quoteBrowserKey(owner));}catch{}
  try{root.sessionStorage.removeItem(quoteDraftKey(owner));}catch{}
 }
-function keepQuoteDraft(form){
+function ensureQuoteDraftId(form){
+ if(!QUOTE_UUID.test(form.dataset.quoteId||''))form.dataset.quoteId=root.crypto.randomUUID();
+ return form.dataset.quoteId;
+}
+function keepQuoteDraft(form,{touch=false}={}){
  if(!quoteDraftOwner||form.dataset.quoteOwner!==quoteDraftOwner||form.dataset.dirty!=='1')return;
+ if(touch||!form.dataset.quoteUpdatedAt)form.dataset.quoteUpdatedAt=String(Date.now());
  const values=Object.fromEntries(Array.from(form.elements).filter(e=>e.name&&['INPUT','SELECT','TEXTAREA'].includes(e.tagName)&&e.type!=='hidden'&&e.type!=='submit').map(e=>[e.name,e.value]));
- const snap={owner:quoteDraftOwner,at:Date.now(),step:Number(form.dataset.step)||0,values};
+ const snap={owner:quoteDraftOwner,id:ensureQuoteDraftId(form),at:Number(form.dataset.quoteUpdatedAt),step:Number(form.dataset.step)||0,values};
+ if(quoteClosed(quoteDraftOwner,snap.id))return;
  quoteDraftMemory=snap;
- let persisted=true;
- try{root.sessionStorage.setItem(quoteDraftKey(quoteDraftOwner),JSON.stringify(snap));}catch{persisted=false;}
+ let local=false,tab=false;
+ try{const saved=readQuoteSnapshot(quoteDraftOwner,true);if(!currentQuoteSnapshot(saved,quoteDraftOwner)||saved.at<=snap.at){root.localStorage.setItem(quoteBrowserKey(quoteDraftOwner),JSON.stringify(snap));local=true;}else if(saved.id===snap.id&&saved.at===snap.at)local=true;}catch{}
+ try{root.sessionStorage.setItem(quoteDraftKey(quoteDraftOwner),JSON.stringify(snap));tab=true;}catch{}
  const label=form.querySelector('[data-quote-draft-state]');if(label){
-  const msg=persisted?'Borrador temporal guardado en esta pestaña.':'El borrador se conserva mientras esta página siga abierta.';
+  const msg=local?'Borrador temporal guardado en este navegador.':tab?'Borrador temporal guardado en esta pestaña.':'El borrador se conserva mientras esta página siga abierta.';
   if(label.textContent!==msg)label.textContent=msg;label.hidden=false;
  }
 }
 function restoreQuoteDraft(form){
  if(!form||!quoteDraftOwner||form.dataset.quoteOwner===quoteDraftOwner)return;
  form.dataset.quoteOwner=quoteDraftOwner;
- let value=quoteDraftMemory?.owner===quoteDraftOwner?quoteDraftMemory:null;
- if(!value)try{value=JSON.parse(root.sessionStorage.getItem(quoteDraftKey(quoteDraftOwner)));}catch{}
- if(!value||value.owner!==quoteDraftOwner)return;
- if(!Number.isFinite(value.at)||Date.now()-value.at>QUOTE_DRAFT_TTL||!value.values||typeof value.values!=='object'){clearQuoteDraft();return;}
+ const own=[quoteDraftMemory,readQuoteSnapshot(quoteDraftOwner,false)].filter(v=>currentQuoteSnapshot(v,quoteDraftOwner)).sort((a,b)=>b.at-a.at)[0];
+ const shared=readQuoteSnapshot(quoteDraftOwner,true);
+ const value=currentQuoteSnapshot(shared,quoteDraftOwner)&&(!own||shared.id&&shared.id===own.id&&shared.at>own.at)?shared:own;
+ if(!value)return;
+ if(QUOTE_UUID.test(value.id||''))form.dataset.quoteId=value.id;
+ form.dataset.quoteUpdatedAt=String(value.at);
  for(const field of form.elements){
   if(!field.name||!['INPUT','SELECT','TEXTAREA'].includes(field.tagName)||field.type==='hidden'||(!Object.hasOwn(value.values,field.name)&&!(field.name==='quote_fiscal_mode'&&value.values.client_type==='Empresa')))continue;
   const raw=field.name==='quote_fiscal_mode'&&value.values.client_type==='Empresa'?'business_full_invoice':value.values[field.name];
@@ -432,7 +460,7 @@ function restoreQuoteDraft(form){
  syncQuoteWizard(form);
  const step=Number.isInteger(value.step)?Math.max(0,Math.min(QUOTE_LAST_STEP,value.step)):0;
  quoteWizardStep(form,step,{focus:false,save:false});
- const label=form.querySelector('[data-quote-draft-state]');if(label){label.textContent='Borrador temporal recuperado en esta pestaña.';label.hidden=false;}
+ const label=form.querySelector('[data-quote-draft-state]');if(label){label.textContent='Borrador temporal recuperado en este navegador.';label.hidden=false;}
 }
 function saveOpenQuoteDraft(){
  const form=el('fe-commercial-dashboard')?.querySelector('form[data-quote-wizard]');
@@ -449,10 +477,42 @@ function setQuoteOwner(id){
  const host=el('fe-commercial-dashboard');
  quoteDraftOwner=next;suspendedQuoteDraftOwner=null;
  if(previous!==next&&previous){clearQuoteDraft(previous);if(active==='presupuesto'&&host)host.replaceChildren();}
- if(next&&active==='presupuesto'&&host)render();
+ if(previous!==next)quoteRates={owner:null,status:'idle',items:new Map()};
+ if(next&&active==='presupuesto'&&host){render();void loadQuoteRates();}
 }
 function quoteEditorOpen(){
  return active==='presupuesto'&&!!el('fe-commercial-dashboard')?.querySelector('[data-quote-wizard],[data-quote-receipt]');
+}
+let quoteRates={owner:null,status:'idle',items:new Map()};
+function baseQuotePrice(code){
+ return code&&quoteRates.owner===quoteDraftOwner?quoteRates.items.get(code)??null:null;
+}
+function quoteBaseLabel(code){
+ if(!code)return 'Precio de catálogo no aplicable';
+ const cents=baseQuotePrice(code);
+ if(cents!==null)return 'Base de catálogo: '+QUOTE_PRICE.format(cents/100);
+ return quoteRates.status==='loading'?'Consultando base de catálogo…':'Base de catálogo pendiente de conexión';
+}
+async function loadQuoteRates(){
+ const owner=quoteDraftOwner;
+ if(!owner||!database?.functions?.invoke||active!=='presupuesto'||quoteRates.owner===owner&&quoteRates.status!=='idle')return;
+ const query={owner,status:'loading',items:new Map()};quoteRates=query;
+ try{
+  const ret=await database.functions.invoke('quote-bridge',{body:{operation:'commercial_services'}});
+  if(quoteRates!==query||quoteDraftOwner!==owner)return;
+  if(ret.error||!Array.isArray(ret.data?.services))throw Error('Catálogo no disponible');
+  const valid=new Set(Object.values(QUOTE_SERVICE_CODES));
+  for(const p of ret.data.services){
+   if(!p||!valid.has(p.code)||typeof p.base_eur!=='number'||!Number.isFinite(p.base_eur)||p.base_eur<=0||p.base_eur>10000000)continue;
+   if(query.items.has(p.code))throw Error('Catálogo ambiguo');
+   query.items.set(p.code,Math.round(p.base_eur*100));
+  }
+  query.status=query.items.size?'ready':'unavailable';
+ }catch{query.items.clear();query.status='unavailable';}
+ if(quoteRates===query&&quoteDraftOwner===owner){
+  const form=el('fe-commercial-dashboard')?.querySelector('[data-quote-wizard]');
+  if(form){syncQuoteWizard(form);if(Number(form.dataset.step)===QUOTE_LAST_STEP)quoteWizardStep(form,QUOTE_LAST_STEP,{focus:false,save:false});}
+ }
 }
 function syncQuoteWizard(form){
  if(!form?.hasAttribute('data-quote-wizard'))return;
@@ -464,6 +524,7 @@ function syncQuoteWizard(form){
  const counts=[];
  QUOTE_PICKERS.forEach((key,i)=>{
   const select=form.elements[key],visible=i<count,slot=select.closest('.fe-quote-pick'),selected=visible&&!!select.value;
+  const base=slot.querySelector('[data-quote-base]');if(base){base.hidden=!selected;base.textContent=selected?quoteBaseLabel(QUOTE_SERVICE_CODES[select.value]):'';}
   slot.hidden=!visible;select.disabled=!visible;select.required=visible;
   form.querySelector('[data-fe-quote-pick-label="'+i+'"]').textContent=(options?'Opción ':'Servicio ')+(i+1);
   setQuoteControl(form.querySelector('[data-fe-quote-detail="'+i+'"]'),selected&&(options||select.value==='custom'),select.value==='custom');
@@ -507,9 +568,11 @@ function quoteSummary(d){
  const eur=cents=>cents===null?'Por calcular':QUOTE_PRICE.format(cents/100);
  const pair=(a,b)=>'<dt>'+safe(a)+'</dt><dd>'+safe(b)+'</dd>';
  const description=l=>l.service==='custom'?l.detail:l.service+(l.detail?' · '+l.detail:'');
+ const bases=spec.lines.map(l=>baseQuotePrice(l.code));
  const pricing=spec.mode==='alternatives'
-  ?'<dl>'+spec.lines.map((l,i)=>pair('Opción '+(i+1)+' · '+description(l),eur(l.priceCents))).join('')+'</dl><p class="fe-muted">El cliente elige una opción. Los precios no se suman.</p>'
-  :'<ul>'+spec.lines.map(l=>'<li>'+safe(description(l))+'</li>').join('')+'</ul><dl>'+pair('Precio final conjunto',eur(spec.totalCents))+'</dl>';
+  ?'<dl>'+spec.lines.map((l,i)=>pair('Opción '+(i+1)+' · '+description(l),eur(l.priceCents))+pair('Base de catálogo · opción '+(i+1),bases[i]===null?'No disponible':eur(bases[i]))).join('')+'</dl><p class="fe-muted">El cliente elige una opción. Los precios no se suman.</p>'
+  :'<dl>'+spec.lines.map((l,i)=>pair(description(l),bases[i]===null?'Base no disponible':eur(bases[i]))).join('')+(bases.every(v=>v!==null)?pair('Subtotal de catálogo',eur(bases.reduce((a,b)=>a+b,0))):'')+pair('Precio final conjunto',eur(spec.totalCents))+'</dl>';
+ const baseNote='<p class="fe-muted">La base del producto es orientativa. El total final es el importe indicado; el cálculo completo requiere validar el motor de presupuestos.</p>';
  const costs=quoteCostPreview(spec);
  const ops=costs.items.length?'<dl>'+costs.items.map(r=>pair(r.label,eur(r.value))).join('')+pair('Subtotal de gastos registrados',eur(costs.knownCents))+'</dl>':'<p class="fe-muted">No hay importes de gastos registrados.</p>';
  const routes=(plan.cars||[]).map((car,i)=>pair('Vehículo '+(i+1),car.origin+(car.km===null?' · Km pendientes':' · '+car.km+' km de ida'))).join('');
@@ -518,13 +581,13 @@ function quoteSummary(d){
  const staff=plan.artistCounts?.length
   ?(spec.mode==='alternatives'?plan.artistCounts.map((n,i)=>'Opción '+(i+1)+': '+(n===null?'por determinar':n)).join(' · '):plan.artistCounts.includes(null)?'Por determinar':String(plan.artistCounts.reduce((a,b)=>a+b,0)))+(plan.technicalCrew!=null?' · Técnicos adicionales: '+plan.technicalCrew:''):'Por determinar';
  return '<div class="fe-quote-review-grid"><div><h4>Datos del evento</h4><dl>'+pair('Cliente',val('client_name'))+pair('Fecha',dateHuman(val('event_date')))+pair('Lugar',val('venue'))+pair('Artistas estimados',staff)+pair('Transporte',plan.transport||'Por determinar')+routes+f+pair('Artistas con alojamiento',plan.lodgingArtists??'Por determinar')+(Number.isInteger(details.nights)?pair('Noches',details.nights):'')+'</dl></div>'
-  +'<div><h4>Presupuesto</h4>'+pricing+'<h4>Gastos registrados</h4>'+ops+(costs.pending.length?'<p class="fe-muted">Pendientes: '+safe(costs.pending.join(', '))+'.</p>':'')+'<p class="fe-muted">Los gastos se muestran aparte; no se vuelven a sumar al precio final ni calculan impuestos o comisiones.</p></div>'
+  +'<div><h4>Presupuesto</h4>'+pricing+baseNote+'<h4>Gastos registrados</h4>'+ops+(costs.pending.length?'<p class="fe-muted">Pendientes: '+safe(costs.pending.join(', '))+'.</p>':'')+'<p class="fe-muted">Los gastos se muestran aparte; no se vuelven a sumar al precio final ni calculan impuestos o comisiones.</p></div>'
   +'<div class="fe-quote-review-wide"><h4>Datos comerciales y condiciones</h4><dl>'+extraRows.filter(([,v])=>v).map(([k,v])=>pair(k,v)).join('')+'</dl>'+(billing.cashReview==='general_limit_reached'?'<p class="fe-fiscal-warning">El total de alguna operación llega a 1.000 €. Revisa el medio de pago antes de emitir; el límite general se aplica al total de la operación.</p>':billing.cashReview==='amount_pending'?'<p class="fe-muted">El importe está pendiente. Comprueba el límite de efectivo cuando se conozca el total.</p>':'')+'</div></div>';
 }
 function quoteWizardStep(form,i,{focus=true,save=true}={}){
  form.dataset.step=String(i);
  form.querySelectorAll('[data-quote-step]').forEach(s=>s.hidden=Number(s.dataset.quoteStep)!==i);
- form.closest('#fe-commercial-dashboard')?.querySelectorAll('[data-step-marker]').forEach(s=>{if(Number(s.dataset.stepMarker)===i)s.setAttribute('aria-current','step');else s.removeAttribute('aria-current');});
+ form.closest('#fe-commercial-dashboard')?.querySelectorAll('[data-step-marker]').forEach(s=>{for(const node of [s,s.querySelector('a')].filter(Boolean)){if(Number(s.dataset.stepMarker)===i)node.setAttribute('aria-current','step');else node.removeAttribute('aria-current');}});
  form.querySelector('[data-wiz-prev]').hidden=i===0;form.querySelector('[data-wiz-next]').hidden=i===QUOTE_LAST_STEP;form.querySelector('button[type=submit]').hidden=i!==QUOTE_LAST_STEP;
  if(i===QUOTE_LAST_STEP){
   const summary=form.querySelector('[data-wiz-recap]');
@@ -532,7 +595,7 @@ function quoteWizardStep(form,i,{focus=true,save=true}={}){
   catch(e){summary.textContent=e.message;}
  }
  if(focus)form.querySelector('[data-quote-step="'+i+'"] h3')?.focus();
- if(save)keepQuoteDraft(form);
+ if(save)keepQuoteDraft(form,{touch:true});
 }
 function failQuoteStep(form,message){form.querySelector('#fe-action-note').textContent=message;}
 function validateQuoteStep(form,i){
@@ -560,7 +623,9 @@ function validateQuoteStep(form,i){
 }
 async function handleQuoteWizardClick(e){
  const leave=e.target.closest('[data-wiz-leave]');
- if(leave){const draft=root.document.querySelector('[data-quote-wizard][data-dirty="1"]');if(draft){if(!root.confirm('¿Volver al panel y descartar este borrador?')){e.preventDefault();return;}draft.removeAttribute('data-dirty');clearQuoteDraft();}return;}
+ if(leave){const draft=root.document.querySelector('[data-quote-wizard][data-dirty="1"]');if(draft){if(!root.confirm('¿Volver al panel y descartar este borrador?')){e.preventDefault();return;}draft.removeAttribute('data-dirty');quoteClosed(quoteDraftOwner,draft.dataset.quoteId,true);clearQuoteDraft(quoteDraftOwner,draft.dataset.quoteId);}return;}
+ const jump=e.target.closest('[data-quote-jump]');
+ if(jump){const target=Number(jump.dataset.quoteJump),f=jump.closest('#fe-commercial-dashboard')?.querySelector('[data-quote-wizard]');if(f&&Number.isInteger(target)&&target>=0&&target<=QUOTE_LAST_STEP){e.preventDefault();failQuoteStep(f,'');quoteWizardStep(f,target);}return;}
  const action=e.target.closest('[data-wiz-prev],[data-wiz-next],[data-flight-copy]');if(!action)return;
  const form=action.closest('[data-quote-wizard]');if(!form)return;const i=Number(form.dataset.step);
  failQuoteStep(form,'');
@@ -664,10 +729,20 @@ function render(){const host=el('fe-commercial-dashboard');if(!host)return;if(ac
  if(host.querySelector('[data-quote-receipt]'))return;
  host.innerHTML=renderRequest(active);const form=host.querySelector('form[data-quote-wizard]');syncQuoteWizard(form);restoreQuoteDraft(form);
  }else if(active==='contrato'){host.innerHTML=renderRequest(active);}if(active==='enviados')host.innerHTML=renderSent();if(active==='clientes')host.innerHTML=renderClients();if(active==='bodas')host.innerHTML=renderBodas();if(active==='otras')host.innerHTML='<h2>Funciones adicionales</h2><p class="fe-muted">Acceso al sistema previo de solicitudes, mensajes, tareas, avisos, cambios solicitados y herramientas auxiliares. Este apartado mantiene los controles existentes.</p>';}
+async function persistQuoteRequest(record,wizard){
+ const table='commercial_document_requests';
+ const result=await database.from(table).insert(record).select('*').single();
+ if(!result.error)return result;
+ if(!wizard||result.error.code!=='23505')throw result.error;
+ const existing=await database.from(table).select('*').eq('id',record.id).eq('created_by',record.created_by).maybeSingle();
+ if(existing.error||!existing.data||!['id','kind','client_name','venue','event_date','event_description','request_notes','created_by'].every(k=>(existing.data[k]??null)===(record[k]??null)))throw Error('Este borrador ya se confirmó con otros datos. No se ha registrado otro presupuesto.');
+ return existing;
+}
 async function onSubmit(e){const form=e.target.closest('[data-fe-request],[data-fe-event],[data-fe-upload-event],[data-fe-upload-ledger],[data-fe-assign-event],[data-fe-assign-ledger],[data-fe-add-artist]');if(!form)return;e.preventDefault();
  if(form.hasAttribute('data-quote-wizard')){
   const i=Number(form.dataset.step);if(i!==QUOTE_LAST_STEP){if(validateQuoteStep(form,i))quoteWizardStep(form,i+1);return;}
   for(let k=0;k<QUOTE_STEPS.length;k++){const section=form.querySelector('[data-quote-step="'+k+'"]');const invalid=section.querySelector(':invalid:not(:disabled)');if(invalid){quoteWizardStep(form,k);invalid.reportValidity();return;}}
+  for(let k=0;k<QUOTE_LAST_STEP;k++){if(!validateQuoteStep(form,k)){quoteWizardStep(form,k);return;}}
  }
  const button=form.querySelector('button[type=submit]');if(button.disabled)return;button.disabled=true;
 try{
@@ -717,7 +792,7 @@ for(const panel of document.querySelectorAll('.fe-attachment-panel')){const uplo
 if(panelKey===key){panel.open=true;const msg=panel.querySelector('.fe-upload-feedback');if(msg)msg.textContent='Documento guardado de forma privada.'}}
 return
 }
-if(form.dataset.feRequest){const d=new FormData(form),services=collectRequestServices(d,form.dataset.feRequest);const record={kind:form.dataset.feRequest,client_name:String(d.get('client_name')||'').trim(),venue:String(d.get('venue')||'').trim(),event_date:d.get('event_date')||null,event_description:services.description,request_notes:requestNotes(d,services),created_by:actor.id};const result=await database.from('commercial_document_requests').insert(record).select('*').single();if(result.error)throw result.error;const wizard=form.hasAttribute('data-quote-wizard');if(wizard&&(!quoteDraftOwner||form.dataset.quoteOwner!==quoteDraftOwner))return;if(wizard){form.removeAttribute('data-dirty');clearQuoteDraft();}requests.unshift(result.data);if(wizard){el('fe-commercial-dashboard').innerHTML='<div class="fe-quote-head" data-quote-receipt><a href="#inicio">‹ Volver al Panel Comercial</a><h2>Datos confirmados</h2><p>Borrador guardado. No se ha generado ni enviado ningún PDF.</p></div>'+renderSavedRequest(result.data)+'<button type="button" data-wiz-new>Crear otro presupuesto</button>';el('fe-commercial-dashboard').querySelector('[data-wiz-new]').addEventListener('click',()=>{el('fe-commercial-dashboard').replaceChildren();render();},{once:true});return;}render();const n=el('fe-action-note');if(n)n.textContent=usesLegacyQuote(result.data||record)?'Solicitud guardada. Ningún documento se ha enviado automáticamente.':'Borrador guardado. Este formato se generará cuando esté lista la nueva plantilla; no se ha enviado nada.';return}
+if(form.dataset.feRequest){const d=new FormData(form),services=collectRequestServices(d,form.dataset.feRequest);const record={kind:form.dataset.feRequest,client_name:String(d.get('client_name')||'').trim(),venue:String(d.get('venue')||'').trim(),event_date:d.get('event_date')||null,event_description:services.description,request_notes:requestNotes(d,services),created_by:actor.id};const wizard=form.hasAttribute('data-quote-wizard');if(wizard&&(!quoteDraftOwner||form.dataset.quoteOwner!==quoteDraftOwner||actor.id!==quoteDraftOwner))throw Error('Restablece la sesión del equipo antes de confirmar.');if(wizard){record.id=ensureQuoteDraftId(form);if(quoteClosed(quoteDraftOwner,record.id))throw Error('Este borrador ya se cerró en otra pestaña. No se ha registrado otro presupuesto.');}const result=await persistQuoteRequest(record,wizard);if(wizard&&form.dataset.quoteOwner!==quoteDraftOwner)return;if(wizard){form.removeAttribute('data-dirty');quoteClosed(quoteDraftOwner,record.id,true);clearQuoteDraft(quoteDraftOwner,record.id);}requests=requests.filter(r=>r.id!==result.data.id);requests.unshift(result.data);if(wizard){el('fe-commercial-dashboard').innerHTML='<div class="fe-quote-head" data-quote-receipt><a href="#inicio">‹ Volver al Panel Comercial</a><h2>Datos confirmados</h2><p>Borrador guardado. No se ha generado ni enviado ningún PDF.</p></div>'+renderSavedRequest(result.data)+'<button type="button" data-wiz-new>Crear otro presupuesto</button>';el('fe-commercial-dashboard').querySelector('[data-wiz-new]').addEventListener('click',()=>{el('fe-commercial-dashboard').replaceChildren();render();},{once:true});return;}render();const n=el('fe-action-note');if(n)n.textContent=usesLegacyQuote(result.data||record)?'Solicitud guardada. Ningún documento se ha enviado automáticamente.':'Borrador guardado. Este formato se generará cuando esté lista la nueva plantilla; no se ha enviado nada.';return}
 if(form.dataset.feEvent){const id=form.dataset.feEvent,ev=clientEvents.find(x=>x.id===id);if(!ev)return;const d=new FormData(form);const fields={};for(const k of ['repertoire','wardrobe','schedule_notes','onsite_contact'])fields[k]=String(d.get(k)||'').trim();const result=await database.from('events').update(fields).eq('id',id).select('id,repertoire,wardrobe,schedule_notes,onsite_contact').single();if(result.error)throw result.error;Object.assign(ev,result.data);render();const n=el('fe-update-feedback');if(n)n.textContent='Cambios guardados correctamente. Revisa los datos antes de comunicárselos al cliente.'}}
 catch(error){const n=form.querySelector('.fe-artist-feedback')||form.querySelector('.fe-upload-feedback')||el('fe-update-feedback')||el('fe-action-note');if(n)n.textContent='Error al guardar: '+(error.message||'Error de conexión');else alert('No se pudo guardar: '+error.message)}
 finally{button.disabled=false}
