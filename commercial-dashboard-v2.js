@@ -28,6 +28,7 @@ finally{button.disabled=false}
 host.addEventListener('change',e=>{if(e.target.id==='fe-year-closed'){yearClosed=Number(e.target.value);render();return;} syncQuoteWizard(e.target.form);if(e.target.form?.hasAttribute('data-quote-wizard')){e.target.form.dataset.dirty='1';keepQuoteDraft(e.target.form,{touch:true});}});
 host.addEventListener('input',e=>{const f=e.target.form;if(f?.hasAttribute('data-quote-wizard')){f.dataset.dirty='1';syncQuoteWizard(f);keepQuoteDraft(f,{touch:true});}});
 host.addEventListener('click',handleQuoteWizardClick);
+host.addEventListener('click',handleContractStepClick);
 host.addEventListener('submit',prepareReviewRequest);
 host.addEventListener('submit',onSubmit);
 function openSection(event){const key=location.hash.slice(1);show(linkedQuoteStep()!==null?'presupuesto':[...nav.querySelectorAll('[data-fe-section]')].some(b=>b.dataset.feSection===key)?key:'inicio');applyLinkedQuoteStep();
@@ -35,10 +36,11 @@ function openSection(event){const key=location.hash.slice(1);show(linkedQuoteSte
 }
 window.addEventListener('hashchange',openSection);
 window.addEventListener('pagehide',saveOpenQuoteDraft);
+window.addEventListener('pagehide',()=>clearContractPrivate());
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveOpenQuoteDraft();});openSection();
 }
 function visible(mark){for(const b of el('fe-commercial-main-nav').querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.feSection===mark?'page':'false')}
-function show(section){active=section;visible(section);el('fe-commercial-main-nav').hidden=section==='presupuesto';el('fe-commercial-dashboard').hidden=false;el('fe-old-extras').hidden=section!=='otras';render();if(section==='presupuesto')void loadQuoteRates();}
+function show(section){if(active==='contrato'&&section!==active)clearContractPrivate();active=section;visible(section);el('fe-commercial-main-nav').hidden=['presupuesto','contrato'].includes(section);el('fe-commercial-dashboard').hidden=false;el('fe-old-extras').hidden=section!=='otras';render();if(section==='presupuesto')void loadQuoteRates();}
 function validClosed(row){return row.event_date&&/^20\d{2}-\d{2}-\d{2}$/.test(row.event_date)}
 function allClosedInYear(yr){return closed.filter(x=>Number(x.year)===yr&&validClosed(x)).sort((a,b)=>String(a.event_date).localeCompare(String(b.event_date)))}
 function dateHuman(s){if(!s)return 'Sin fecha';const p=s.split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:s}
@@ -507,6 +509,7 @@ function saveOpenQuoteDraft(){
  if(form)keepQuoteDraft(form);
 }
 function suspendQuoteOwner(){
+ if(active==='contrato'){clearContractPrivate();el('fe-commercial-dashboard')?.replaceChildren();}
  if(!quoteDraftOwner)return;
  saveOpenQuoteDraft();
  suspendedQuoteDraftOwner=quoteDraftOwner;quoteDraftOwner=null;
@@ -516,6 +519,7 @@ function setQuoteOwner(id){
  const next=typeof id==='string'&&id?id:null,previous=quoteDraftOwner||suspendedQuoteDraftOwner;
  const host=el('fe-commercial-dashboard');
  quoteDraftOwner=next;suspendedQuoteDraftOwner=null;
+ if(previous!==next&&active==='contrato'){clearContractPrivate();host?.replaceChildren();}
  if(previous!==next&&previous){clearQuoteDraft(previous);if(active==='presupuesto'&&host)host.replaceChildren();}
  if(previous!==next)quoteRates={owner:null,status:'idle',items:new Map()};
  if(next&&active==='presupuesto'&&host){render();applyLinkedQuoteStep();void loadQuoteRates();}
@@ -778,7 +782,60 @@ async function handleQuoteWizardClick(e){
  else if(validateQuoteStep(form,i))quoteWizardStep(form,Math.min(QUOTE_LAST_STEP,i+1));
 }
 
-function renderRequest(kind){if(kind==='presupuesto')return renderQuoteWizard();return '<h2>Nuevo '+(kind==='presupuesto'?'presupuesto':'contrato')+'</h2>'+'<form class="fe-card" data-fe-request="'+kind+'"><label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Establecimiento o localidad"></label><label>Fecha del evento<input type="date" name="event_date"></label>'+(kind==='presupuesto'?renderQuoteServices():'<label>Servicio, artistas, pases y duración<textarea name="event_description" required maxlength="5000" placeholder="Formación exacta; si son varios servicios, importes separados o total único."></textarea></label>')+'<div class="fe-fields">'+(kind==='contrato'?'<label>Número de servicios<input name="service_count" type="number" min="1" max="12" value="1" required></label><label>Presentación de precios<select name="pricing_style"><option>Un único total</option><option>Separados por servicio</option><option>Por determinar</option></select></label>':'')+'<label>Tipo de cliente<select name="client_type"><option>Particular</option><option>Empresa</option></select></label><label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label>Transporte<select name="transport"><option>Coche</option><option>Avión</option>'+(kind==='presupuesto'?'<option>Mixto</option>':'')+'<option>Por determinar</option></select></label>'+(kind==='presupuesto'?'<label data-fe-quote-total>Precio final conjunto (€)<input name="price" inputmode="decimal" maxlength="10" placeholder="Pendiente de calcular"></label>':'<label>Importe acordado o referencia<input name="price" placeholder="Por calcular"></label><label>Número de presupuesto anterior (contratos)<input name="quote_number" placeholder="Si ya existe"></label>')+'</div>'+(kind==='presupuesto'?renderQuoteDetails():'<label>Desplazamientos, noches, dietas, extras, IVA / IRPF y condiciones<textarea name="request_notes" maxlength="3000" placeholder="Km, coches, gasolina, avión, hotel, dietas, peajes, comisión, detalles de factura..."></textarea></label>')+'<button type="submit">'+(kind==='presupuesto'?'Guardar solicitud':'Guardar y preparar WhatsApp')+'</button></form><h3>Solicitudes registradas</h3><p id="fe-action-note" role="status"></p><div class="fe-list">'+requests.filter(x=>x.kind===kind).map(renderSavedRequest).join('')+'</div>'}
+function renderRequest(kind){
+ if(kind==='presupuesto')return renderQuoteWizard();
+ const page1='<section class="fe-quote-step" data-contract-step="0" aria-labelledby="fe-contract-client"><h3 id="fe-contract-client" tabindex="-1">Datos del cliente</h3>'+
+  quoteFields('<label>Nombre completo<input name="client_name" required minlength="2" maxlength="160" placeholder="Nombre y apellidos"></label>'+
+   '<label>Dirección <small>(opcional)</small><input type="text" data-contract-private maxlength="240" autocomplete="off" spellcheck="false" aria-describedby="fe-contract-privacy" placeholder="Dirección completa"></label>'+
+   '<label>Documento de identidad <small>(opcional)</small><input type="text" data-contract-private maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="fe-contract-privacy" placeholder="DNI, NIE o pasaporte"></label>')+
+  '<p id="fe-contract-privacy" class="fe-muted">La dirección y el documento solo se muestran en este formulario. No se guardan ni se incluyen en WhatsApp.</p></section>';
+ const logistics='<label>Lugar<input name="venue" required maxlength="200" placeholder="Establecimiento o localidad"></label>'+
+  '<label>Fecha del evento<input type="date" name="event_date"></label>'+
+  '<label>Número de servicios<input name="service_count" type="number" min="1" max="12" value="1" required></label>'+
+  '<label>Presentación de precios<select name="pricing_style"><option>Un único total</option><option>Separados por servicio</option><option>Por determinar</option></select></label>'+
+  '<label>Tipo de cliente<select name="client_type"><option>Particular</option><option>Empresa</option></select></label>'+
+  '<label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label>'+
+  '<label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label>'+
+  '<label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label>'+
+  '<label>Transporte<select name="transport"><option>Coche</option><option>Avión</option><option>Por determinar</option></select></label>'+
+  '<label>Importe acordado o referencia<input name="price" placeholder="Por calcular"></label>'+
+  '<label>Número de presupuesto anterior (contratos)<input name="quote_number" placeholder="Si ya existe"></label>';
+ const page2='<section class="fe-quote-step" data-contract-step="1" aria-labelledby="fe-contract-event" hidden><h3 id="fe-contract-event" tabindex="-1">Datos del evento y del servicio</h3>'+
+  quoteFields(logistics)+'<label>Servicio, artistas, pases y duración<textarea name="event_description" required maxlength="5000" placeholder="Formación exacta; si son varios servicios, importes separados o total único."></textarea></label>'+
+  '<label>Desplazamientos, noches, dietas, extras, IVA / IRPF y condiciones<textarea name="request_notes" maxlength="3000" placeholder="Km, coches, gasolina, avión, hotel, dietas, peajes, comisión, detalles de factura..."></textarea></label></section>';
+ return '<div class="fe-quote-head"><a href="#inicio">‹ Volver al Panel Comercial</a><h2>Nuevo contrato</h2>'+
+  '<ol class="fe-quote-progress" aria-label="Pasos del nuevo contrato"><li data-contract-progress="0" aria-current="step"><span>1</span> Cliente</li><li data-contract-progress="1"><span>2</span> Evento y servicio</li></ol></div>'+
+  '<form class="fe-card" data-fe-request="contrato" data-contract-wizard data-step="0" autocomplete="off" novalidate>'+page1+page2+
+  '<div class="fe-quote-actions"><button type="button" class="fe-alt" data-contract-prev hidden>Anterior</button><button type="button" data-contract-next>Siguiente</button><button type="submit" hidden>Guardar y preparar WhatsApp</button></div></form>'+
+  '<section class="fe-contract-saved" hidden><h3>Solicitudes registradas</h3><p id="fe-action-note" role="status"></p><div class="fe-list">'+requests.filter(x=>x.kind==='contrato').map(renderSavedRequest).join('')+'</div></section>';
+}
+function clearContractPrivate(form=el('fe-commercial-dashboard')?.querySelector('[data-contract-wizard]')){
+ for(const field of form?.querySelectorAll('[data-contract-private]')||[])field.value='';
+}
+function openContractStep(form,index){
+ form.dataset.step=String(index);
+ for(const step of form.querySelectorAll('[data-contract-step]'))step.hidden=Number(step.dataset.contractStep)!==index;
+ for(const step of form.closest('#fe-commercial-dashboard').querySelectorAll('[data-contract-progress]')){
+  if(Number(step.dataset.contractProgress)===index)step.setAttribute('aria-current','step');else step.removeAttribute('aria-current');
+ }
+ form.querySelector('[data-contract-prev]').hidden=index===0;
+ form.querySelector('[data-contract-next]').hidden=index!==0;
+ form.querySelector('button[type="submit"]').hidden=index===0;
+ form.closest('#fe-commercial-dashboard').querySelector('.fe-contract-saved').hidden=index===0;
+ form.querySelector('[data-contract-step="'+index+'"] h3').focus();
+}
+function validateContractStep(form,index){
+ const area=form.querySelector('[data-contract-step="'+index+'"]');
+ const invalid=area.querySelector(':invalid:not(:disabled)');
+ if(invalid){if(Number(form.dataset.step)!==index)openContractStep(form,index);invalid.reportValidity();return false;}
+ return true;
+}
+function handleContractStepClick(event){
+ const target=event.target.closest('[data-contract-prev],[data-contract-next]'),form=target?.closest('[data-contract-wizard]');
+ if(!form)return;
+ if(target.hasAttribute('data-contract-prev'))openContractStep(form,0);
+ else if(validateContractStep(form,0))openContractStep(form,1);
+}
 // Receipt annotations on existing test drafts are presentation-only. Never use them
 // to set an official status, initiate a delivery, or schedule a reminder.
 const INTERNAL_PILOT_PDF_PREFIX='FE_INTERNAL_PILOT_PDF_V1 ';
@@ -986,7 +1043,7 @@ function render(){const host=el('fe-commercial-dashboard');if(!host)return;host.
  if(open){restoreQuoteDraft(open);return;} // Server refreshes must not rebuild the editor.
  if(host.querySelector('[data-quote-receipt]'))return;
  host.innerHTML=renderRequest(active);const form=host.querySelector('form[data-quote-wizard]');syncQuoteWizard(form);restoreQuoteDraft(form);
- }else if(active==='contrato'){host.innerHTML=renderRequest(active);}if(active==='enviados')host.innerHTML=renderSent();if(active==='clientes')host.innerHTML=renderClients();if(active==='bodas')host.innerHTML=renderBodas();if(active==='otras')host.innerHTML='<h2>Funciones adicionales</h2><p class="fe-muted">Acceso al sistema previo de solicitudes, mensajes, tareas, avisos, cambios solicitados y herramientas auxiliares. Este apartado mantiene los controles existentes.</p>';}
+ }else if(active==='contrato'){if(!host.querySelector('[data-contract-wizard]'))host.innerHTML=renderRequest(active);}if(active==='enviados')host.innerHTML=renderSent();if(active==='clientes')host.innerHTML=renderClients();if(active==='bodas')host.innerHTML=renderBodas();if(active==='otras')host.innerHTML='<h2>Funciones adicionales</h2><p class="fe-muted">Acceso al sistema previo de solicitudes, mensajes, tareas, avisos, cambios solicitados y herramientas auxiliares. Este apartado mantiene los controles existentes.</p>';}
 async function persistQuoteRequest(record,wizard){
  const table='commercial_document_requests';
  const result=await database.from(table).insert(record).select('*').single();
@@ -997,6 +1054,10 @@ async function persistQuoteRequest(record,wizard){
  return existing;
 }
 async function onSubmit(e){const form=e.target.closest('[data-fe-request],[data-fe-event],[data-fe-upload-event],[data-fe-upload-ledger],[data-fe-assign-event],[data-fe-assign-ledger],[data-fe-add-artist]');if(!form)return;e.preventDefault();
+ if(form.hasAttribute('data-contract-wizard')){
+  if(Number(form.dataset.step)!==1){if(validateContractStep(form,0))openContractStep(form,1);return;}
+  if(!validateContractStep(form,0)||!validateContractStep(form,1))return;
+ }
  if(form.hasAttribute('data-quote-wizard')){
   const i=Number(form.dataset.step);if(i!==QUOTE_LAST_STEP){if(validateQuoteStep(form,i))quoteWizardStep(form,i+1);return;}
   for(let k=0;k<QUOTE_STEPS.length;k++){const section=form.querySelector('[data-quote-step="'+k+'"]');const invalid=section.querySelector(':invalid:not(:disabled)');if(invalid){quoteWizardStep(form,k);invalid.reportValidity();return;}}
@@ -1050,7 +1111,7 @@ for(const panel of document.querySelectorAll('.fe-attachment-panel')){const uplo
 if(panelKey===key){panel.open=true;const msg=panel.querySelector('.fe-upload-feedback');if(msg)msg.textContent='Documento guardado de forma privada.'}}
 return
 }
-if(form.dataset.feRequest){const d=new FormData(form),services=collectRequestServices(d,form.dataset.feRequest);const record={kind:form.dataset.feRequest,client_name:String(d.get('client_name')||'').trim(),venue:String(d.get('venue')||'').trim(),event_date:d.get('event_date')||null,event_description:services.description,request_notes:requestNotes(d,services),created_by:actor.id};const wizard=form.hasAttribute('data-quote-wizard');if(wizard&&(!quoteDraftOwner||form.dataset.quoteOwner!==quoteDraftOwner||actor.id!==quoteDraftOwner))throw Error('Restablece la sesión del equipo antes de confirmar.');if(wizard){record.id=ensureQuoteDraftId(form);if(quoteClosed(quoteDraftOwner,record.id))throw Error('Este borrador ya se cerró en otra pestaña. No se ha registrado otro presupuesto.');}const result=await persistQuoteRequest(record,wizard);if(wizard&&form.dataset.quoteOwner!==quoteDraftOwner)return;if(wizard){form.removeAttribute('data-dirty');quoteClosed(quoteDraftOwner,record.id,true);clearQuoteDraft(quoteDraftOwner,record.id);}requests=requests.filter(r=>r.id!==result.data.id);requests.unshift(result.data);if(wizard){el('fe-commercial-dashboard').innerHTML='<div class="fe-quote-head" data-quote-receipt><a href="#inicio">‹ Volver al Panel Comercial</a><h2>Datos confirmados</h2><p>Borrador guardado. No se ha generado ni enviado ningún PDF.</p></div>'+renderSavedRequest(result.data)+'<button type="button" data-wiz-new>Crear otro presupuesto</button>';el('fe-commercial-dashboard').querySelector('[data-wiz-new]').addEventListener('click',()=>{el('fe-commercial-dashboard').replaceChildren();render();},{once:true});return;}render();const n=el('fe-action-note');if(n)n.textContent=usesLegacyQuote(result.data||record)?'Solicitud guardada. Ningún documento se ha enviado automáticamente.':'Borrador guardado. Este formato se generará cuando esté lista la nueva plantilla; no se ha enviado nada.';return}
+if(form.dataset.feRequest){const d=new FormData(form),services=collectRequestServices(d,form.dataset.feRequest);const record={kind:form.dataset.feRequest,client_name:String(d.get('client_name')||'').trim(),venue:String(d.get('venue')||'').trim(),event_date:d.get('event_date')||null,event_description:services.description,request_notes:requestNotes(d,services),created_by:actor.id};const wizard=form.hasAttribute('data-quote-wizard');if(wizard&&(!quoteDraftOwner||form.dataset.quoteOwner!==quoteDraftOwner||actor.id!==quoteDraftOwner))throw Error('Restablece la sesión del equipo antes de confirmar.');if(wizard){record.id=ensureQuoteDraftId(form);if(quoteClosed(quoteDraftOwner,record.id))throw Error('Este borrador ya se cerró en otra pestaña. No se ha registrado otro presupuesto.');}const result=await persistQuoteRequest(record,wizard);if(wizard&&form.dataset.quoteOwner!==quoteDraftOwner)return;if(wizard){form.removeAttribute('data-dirty');quoteClosed(quoteDraftOwner,record.id,true);clearQuoteDraft(quoteDraftOwner,record.id);}requests=requests.filter(r=>r.id!==result.data.id);requests.unshift(result.data);if(wizard){el('fe-commercial-dashboard').innerHTML='<div class="fe-quote-head" data-quote-receipt><a href="#inicio">‹ Volver al Panel Comercial</a><h2>Datos confirmados</h2><p>Borrador guardado. No se ha generado ni enviado ningún PDF.</p></div>'+renderSavedRequest(result.data)+'<button type="button" data-wiz-new>Crear otro presupuesto</button>';el('fe-commercial-dashboard').querySelector('[data-wiz-new]').addEventListener('click',()=>{el('fe-commercial-dashboard').replaceChildren();render();},{once:true});return;}if(form.hasAttribute('data-contract-wizard')){clearContractPrivate(form);form.remove();}render();const saved=el('fe-action-note')?.closest('.fe-contract-saved');if(saved)saved.hidden=false;const n=el('fe-action-note');if(n)n.textContent=usesLegacyQuote(result.data||record)?'Solicitud guardada. Ningún documento se ha enviado automáticamente.':'Borrador guardado. Este formato se generará cuando esté lista la nueva plantilla; no se ha enviado nada.';return}
 if(form.dataset.feEvent){const id=form.dataset.feEvent,ev=clientEvents.find(x=>x.id===id);if(!ev)return;const d=new FormData(form);const fields={};for(const k of ['repertoire','wardrobe','schedule_notes','onsite_contact'])fields[k]=String(d.get(k)||'').trim();const result=await database.from('events').update(fields).eq('id',id).select('id,repertoire,wardrobe,schedule_notes,onsite_contact').single();if(result.error)throw result.error;Object.assign(ev,result.data);render();const n=el('fe-update-feedback');if(n)n.textContent='Cambios guardados correctamente. Revisa los datos antes de comunicárselos al cliente.'}}
 catch(error){const n=form.querySelector('.fe-artist-feedback')||form.querySelector('.fe-upload-feedback')||el('fe-update-feedback')||el('fe-action-note');if(n)n.textContent='Error al guardar: '+(error.message||'Error de conexión');else alert('No se pudo guardar: '+error.message)}
 finally{button.disabled=false}
@@ -1081,7 +1142,7 @@ const info=el('fe-commercial-alert');if(info)info.textContent=errors.length?'No 
 render();
 }
 function openLedger(year,sourceRow){
- yearClosed=Number(year);active='fechas';visible('fechas');el('fe-commercial-dashboard').hidden=false;el('fe-old-extras').hidden=true;render();
+ yearClosed=Number(year);show('fechas');
  const form=[...document.querySelectorAll('[data-fe-assign-ledger]')].find(x=>x.dataset.feAssignLedger===year+'-'+sourceRow);
  if(form){const panel=form.closest('details');if(panel)panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'center'});}
 }
