@@ -149,7 +149,23 @@ const REQUEST_SERVICE_LABELS=Object.freeze([
  "Sonorización"
 ]);
 const QUOTE_SERVICE_CODES=Object.freeze({"Guitarra flamenca solista":"1.1","Dúo instrumental flamenco":"1.2","Trío instrumental flamenco":"1.3","Cuarteto instrumental flamenco":"1.4","Dúo Son del Alma":"2.1","Trío Son del Alma":"2.2","Grupo Son del Alma":"2.3","Banda Son del Alma":"2.4","Cuadro de baile Suite Flamenca I":"3.1","Cuadro de baile Suite Flamenca II":"3.2","Cuadro de baile Suite Flamenca III":"3.3","Cuadro de baile Suite Flamenca IV":"3.4","DJ para barra libre":"4.1","Sonorización":"4.2"});
+const QUOTE_PRODUCT_FAMILIES=Object.freeze({
+ '1':'Música instrumental flamenca','2':'Son del Alma','3':'Suite Flamenca','4':'Sonorización y DJ','custom':'Formación a medida'
+});
+function familyOfQuoteVariant(name){return name==='custom'?'custom':Object.hasOwn(QUOTE_SERVICE_CODES,name)?QUOTE_SERVICE_CODES[name].split('.')[0]:'';}
+function leafChoices(family){
+ return family==='custom'?[['custom','Formación a medida']]
+  :Object.hasOwn(QUOTE_PRODUCT_FAMILIES,family)?REQUEST_SERVICE_LABELS.filter(label=>familyOfQuoteVariant(label)===family).map(label=>[label,label]):[];
+}
+function fillQuoteVariants(select,family){
+ if(select.dataset.quoteVariantFamily===family)return;
+ const existing=select.value,choices=leafChoices(family);
+ select.replaceChildren(new Option('Selecciona el subproducto',''),...choices.map(([value,label])=>new Option(label,value)));
+ select.dataset.quoteVariantFamily=family;
+ if(choices.some(([value])=>value===existing))select.value=existing;
+}
 const QUOTE_PICKERS=['catalog_service','catalog_second','catalog_third'];
+const QUOTE_PRODUCTS=QUOTE_PICKERS.map((_,i)=>'quote_product_'+i);
 const QUOTE_SPEC_PREFIX='FE_QUOTE_SPEC_V1 ';
 const QUOTE_PRICE=new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'});
 function quoteSpecRecord(r){
@@ -166,11 +182,11 @@ function usesLegacyQuote(r){
  return !spec||!spec.plan&&spec.mode==='bundle'&&spec.lines.length<=2;
 }
 function renderQuoteServices(){
- const options=REQUEST_SERVICE_LABELS.map(n=>'<option>'+safe(n)+'</option>').join('')+'<option value="custom">Otro / formación a medida</option>';
- const picks=['Servicio principal','Segundo servicio (opcional)','Tercer servicio (opcional)'];
+ const products=Object.entries(QUOTE_PRODUCT_FAMILIES).map(([key,title])=>'<option value="'+safe(key)+'">'+safe(title)+'</option>').join('');
  return '<label class="fe-quote-mode">Modalidad de presupuesto<select name="quote_mode"><option value="bundle">Servicios juntos · un total</option><option value="alternatives">Opciones a elegir · un precio por opción</option></select></label>'
   +'<p class="fe-quote-mode-note fe-muted" data-fe-quote-mode-note aria-live="polite">Puedes combinar hasta tres servicios en un mismo presupuesto.</p>'
-  +'<div class="fe-quote-picks">'+QUOTE_PICKERS.map((name,i)=>'<div class="fe-quote-pick"><label><span data-fe-quote-pick-label="'+i+'">'+picks[i]+'</span><select name="'+name+'"'+(i===0?' required':'')+'><option value="">'+(i===0?'Selecciona un servicio':'Sin añadir')+'</option>'+options+'</select></label>'
+  +'<div class="fe-quote-picks">'+QUOTE_PICKERS.map((name,i)=>'<div class="fe-quote-pick"><label><span data-fe-quote-pick-label="'+i+'">Producto · servicio '+(i+1)+'</span><select name="'+QUOTE_PRODUCTS[i]+'"'+(i===0?' required':'')+'><option value="">Selecciona el producto</option>'+products+'</select></label>'
+   +'<label data-quote-subproduct="'+i+'" hidden>Subproducto<select name="'+name+'" disabled><option value="">Selecciona el subproducto</option></select></label>'
    +'<label data-fe-quote-detail="'+i+'" hidden>Detalle<input name="quote_detail_'+i+'" maxlength="220" disabled placeholder="Formación, pases u otros detalles"></label>'
    +'<label data-fe-quote-price="'+i+'" hidden>Precio final opción '+(i+1)+' (€)<input name="quote_amount_'+i+'" inputmode="decimal" maxlength="10" disabled placeholder="Ej. 1250,50"></label></div>').join('')+'</div>'
   +'<label>Artistas, pases y duración<textarea name="event_description" maxlength="3800" placeholder="Indica los detalles comunes de la actuación."></textarea></label>';
@@ -277,6 +293,10 @@ function collectRequestServices(d,kind,allowMissingPrices=false){
  const mode=String(d.get('quote_mode')||'bundle');
  if(!['bundle','alternatives'].includes(mode))throw Error('Selecciona el tipo de presupuesto.');
  const isAlt=mode==='alternatives',selected=QUOTE_PICKERS.map(k=>String(d.get(k)||''));
+ for(let i=0;i<QUOTE_PRODUCTS.length;i++){
+  const family=String(d.get(QUOTE_PRODUCTS[i])||'');
+  if(family&&(!Object.hasOwn(QUOTE_PRODUCT_FAMILIES,family)||familyOfQuoteVariant(selected[i])!==family))throw Error('Selecciona un subproducto del producto elegido en '+(isAlt?'la opción ':'el servicio ')+(i+1)+'.');
+ }
  if(!selected[0]||selected[2]&&!selected[1]||isAlt&&!selected[1])throw Error(isAlt?'Incluye al menos la primera y la segunda opción.':'Selecciona los servicios en orden, sin saltar el segundo.');
  const lines=selected.flatMap((name,i)=>{
   if(!name)return [];
@@ -286,7 +306,7 @@ function collectRequestServices(d,kind,allowMissingPrices=false){
   if(detail.length>220)throw Error('Acorta el detalle de la opción o servicio '+(i+1)+'.');
   let priceCents=null;
   if(isAlt){const amount=String(d.get('quote_amount_'+i)||'').trim();if(amount||!(allowMissingPrices||d.get('quote_wizard')==='1')){try{priceCents=parseQuoteAmount(amount);}catch(e){throw Error('Opción '+(i+1)+': '+e.message);}}}
-  return [{service:name,code:name==='custom'?null:QUOTE_SERVICE_CODES[name],detail,priceCents}];
+  return [{service:name,code:name==='custom'?null:QUOTE_SERVICE_CODES[name],productFamily:familyOfQuoteVariant(name),detail,priceCents}];
  });
  const rawTotal=String(d.get('price')||'').trim(),totalCents=!isAlt&&rawTotal?parseQuoteAmount(rawTotal):null;
  const details=collectQuoteDetails(d),spec={mode,lines,totalCents,details:details.values};
@@ -456,6 +476,13 @@ function restoreQuoteDraft(form){
   if(field.tagName==='SELECT'&&!Array.from(field.options).some(option=>option.value===raw))continue;
   field.value=raw;
  }
+ QUOTE_PICKERS.forEach((key,i)=>{
+  const select=form.elements[key],parent=form.elements[QUOTE_PRODUCTS[i]];
+  const leaf=value.values[key],family=value.values[QUOTE_PRODUCTS[i]]||familyOfQuoteVariant(leaf);
+  if(!family||!Object.hasOwn(QUOTE_PRODUCT_FAMILIES,family))return;
+  parent.value=family;fillQuoteVariants(select,family);
+  if(familyOfQuoteVariant(leaf)===family)select.value=leaf;
+ });
  form.dataset.dirty='1';
  syncQuoteWizard(form);
  const step=Number.isInteger(value.step)?Math.max(0,Math.min(QUOTE_LAST_STEP,value.step)):0;
@@ -523,10 +550,14 @@ function syncQuoteWizard(form){
  form.querySelector('[data-fe-quote-mode-note]').textContent=options?'El cliente elegirá una sola opción. Cada una tiene su precio final.':'Los servicios seleccionados se incluyen en un único total.';
  const counts=[];
  QUOTE_PICKERS.forEach((key,i)=>{
-  const select=form.elements[key],visible=i<count,slot=select.closest('.fe-quote-pick'),selected=visible&&!!select.value;
+  const select=form.elements[key],parent=form.elements[QUOTE_PRODUCTS[i]],visible=i<count,slot=select.closest('.fe-quote-pick');
+  const family=parent.value,hasFamily=visible&&Object.hasOwn(QUOTE_PRODUCT_FAMILIES,family);
+  fillQuoteVariants(select,family);
+  const selected=hasFamily&&!!select.value;
   const base=slot.querySelector('[data-quote-base]');if(base){base.hidden=!selected;base.textContent=selected?quoteBaseLabel(QUOTE_SERVICE_CODES[select.value]):'';}
-  slot.hidden=!visible;select.disabled=!visible;select.required=visible;
-  form.querySelector('[data-fe-quote-pick-label="'+i+'"]').textContent=(options?'Opción ':'Servicio ')+(i+1);
+  slot.hidden=!visible;parent.disabled=!visible;parent.required=visible;select.disabled=!hasFamily;select.required=hasFamily;
+  slot.querySelector('[data-quote-subproduct]').hidden=!hasFamily;
+  form.querySelector('[data-fe-quote-pick-label="'+i+'"]').textContent='Producto · '+(options?'opción ':'servicio ')+(i+1);
   setQuoteControl(form.querySelector('[data-fe-quote-detail="'+i+'"]'),selected&&(options||select.value==='custom'),select.value==='custom');
   setQuoteControl(form.querySelector('[data-fe-quote-price="'+i+'"]'),options&&selected,false);
   if(visible){const code=QUOTE_SERVICE_CODES[select.value];counts.push(code&&Object.hasOwn(QUOTE_ARTISTS,code)?QUOTE_ARTISTS[code]:null);}
@@ -568,11 +599,12 @@ function quoteSummary(d){
  const eur=cents=>cents===null?'Por calcular':QUOTE_PRICE.format(cents/100);
  const pair=(a,b)=>'<dt>'+safe(a)+'</dt><dd>'+safe(b)+'</dd>';
  const description=l=>l.service==='custom'?l.detail:l.service+(l.detail?' · '+l.detail:'');
+ const group=l=>QUOTE_PRODUCT_FAMILIES[l.productFamily]||'';
  const bases=spec.lines.map(l=>baseQuotePrice(l.code));
  const pricing=spec.mode==='alternatives'
-  ?'<dl>'+spec.lines.map((l,i)=>pair('Opción '+(i+1)+' · '+description(l),eur(l.priceCents))+pair('Base de catálogo · opción '+(i+1),bases[i]===null?'No disponible':eur(bases[i]))).join('')+'</dl><p class="fe-muted">El cliente elige una opción. Los precios no se suman.</p>'
-  :'<dl>'+spec.lines.map((l,i)=>pair(description(l),bases[i]===null?'Base no disponible':eur(bases[i]))).join('')+(bases.every(v=>v!==null)?pair('Subtotal de catálogo',eur(bases.reduce((a,b)=>a+b,0))):'')+pair('Precio final conjunto',eur(spec.totalCents))+'</dl>';
- const baseNote='<p class="fe-muted">La base del producto es orientativa. El total final es el importe indicado; el cálculo completo requiere validar el motor de presupuestos.</p>';
+  ?'<dl>'+spec.lines.map((l,i)=>pair('Opción '+(i+1)+' · '+description(l),eur(l.priceCents))+pair('Precio base del subproducto · opción '+(i+1),bases[i]===null?'Por consultar':eur(bases[i]))).join('')+'</dl><p class="fe-muted">El cliente elige una opción. Los precios no se suman.</p>'
+  :'<dl>'+spec.lines.map((l,i)=>pair((group(l)?group(l)+' · ':'')+description(l),bases[i]===null?'Precio base por consultar':eur(bases[i]))).join('')+(bases.every(v=>v!==null)?pair('Subtotal de catálogo',eur(bases.reduce((a,b)=>a+b,0))):'')+pair('Precio final conjunto',eur(spec.totalCents))+'</dl>';
+ const baseNote='<p class="fe-muted">La base corresponde al subproducto seleccionado y es orientativa. El total final es el importe indicado; el cálculo completo requiere validar el motor de presupuestos.</p>';
  const costs=quoteCostPreview(spec);
  const ops=costs.items.length?'<dl>'+costs.items.map(r=>pair(r.label,eur(r.value))).join('')+pair('Subtotal de gastos registrados',eur(costs.knownCents))+'</dl>':'<p class="fe-muted">No hay importes de gastos registrados.</p>';
  const routes=(plan.cars||[]).map((car,i)=>pair('Vehículo '+(i+1),car.origin+(car.km===null?' · Km pendientes':' · '+car.km+' km de ida'))).join('');
@@ -604,7 +636,7 @@ function validateQuoteStep(form,i){
  try{
   if(i===1){
    const d=new FormData(form),tmp=new URLSearchParams();
-   for(const k of ['quote_mode','event_description',...QUOTE_PICKERS,'quote_detail_0','quote_detail_1','quote_detail_2'])if(d.has(k))tmp.set(k,d.get(k));
+   for(const k of ['quote_mode','event_description',...QUOTE_PRODUCTS,...QUOTE_PICKERS,'quote_detail_0','quote_detail_1','quote_detail_2'])if(d.has(k))tmp.set(k,d.get(k));
    collectRequestServices(tmp,'presupuesto',true);
   }
   if(i===2)readWizardPlan(new FormData(form),[]);
