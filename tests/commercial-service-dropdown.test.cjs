@@ -26,7 +26,7 @@ test('quote shows three service/option slots, 14 labels, and separate logistics 
  assert.equal((html.match(/name="transport"/g)||[]).length,1);
  assert.equal((html.match(/name="commission"/g)||[]).length,1);
  assert.doesNotMatch(html,/Número de presupuesto anterior/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-subproductos/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-formacion-artistica/);
 });
 test('three services keep one total and are not passed to the incompatible bot',()=>{
  const row=saved({quote_mode:'bundle',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',catalog_third:'Sonorización',price:'1850,25',event_description:'Dos pases'});
@@ -153,7 +153,7 @@ test('step five offers exactly three client modes; step six has no second select
 });
 test('step markers are seven real links',()=>{
  const html=api.renderRequest('presupuesto');
- assert.equal((html.match(/<a href="#fe-quote-step-\d" data-quote-jump="\d"/g)||[]).length,7);
+ assert.equal((html.match(/<a href="#presupuesto\/paso-[1-7]" data-quote-jump="\d"/g)||[]).length,7);
 });
 test('authenticated price references stay separate from the final total',()=>{
  api.setRates('fictional-admin',[['2.1',74035],['4.1',51022]]);
@@ -178,4 +178,8 @@ test('the chosen leaf belongs to its product and is the price key',()=>{
  assert.throws(()=>saved({quote_product_0:'2'}),/subproducto/);
  const custom=api.quoteSpecRecord(saved({quote_product_0:'custom',catalog_service:'custom',quote_detail_0:'Adaptación ficticia'}));
  assert.equal(custom.lines[0].productFamily,'custom');assert.equal(custom.lines[0].code,null);
+});
+test('formation is a separate polite region below the editable field',()=>{
+ const html=api.renderRequest('presupuesto');
+ assert.match(html,/<textarea name="event_description"[\s\S]*?<\/textarea><\/label><div class="fe-muted" data-quote-formation aria-live="polite" hidden>/);
 });
