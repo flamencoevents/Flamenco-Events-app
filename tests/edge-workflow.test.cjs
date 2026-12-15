@@ -98,3 +98,14 @@ test('Source detail rejects mismatched identity, hash, non-test data, missing se
  for(const mutate of [p=>p.version=2,p=>p.source_sha256='invalid',p=>p.is_forecast=false,p=>p.is_test=false,p=>p.services=[],p=>p.forecast.lines[0].coste='200',p=>p.tax_details=null]){const p=detailPayload();mutate(p);const e=env({actorRole:'admin',scriptPayload:p});assert.notEqual((await e.request('quote-bridge',detailChoice())).status,200);assert.equal(e.writes.length,0);}
  const e=env();assert.equal((await e.request('quote-bridge',{...detailChoice(),source_key:'OTHER'})).status,422);assert.equal(e.network.length,0);
 });
+test('Commercial PDF checks staff, deployment, signed revision and a single transport attempt',async()=>{
+ const body={operation:'commercial_pdf',source_sheet:'FE_Cola',quote_number:'X26-P900001',version:2,source_key:'X26-P900001-v2'};
+ const config={pdfDeploymentId:'fixture_deployment_for_tests',scriptPayload:{source_key:body.source_key,state:'ready',file_id:'fixture_pdf'}};
+ for(const role of ['admin','sales']){
+  const e=env({...config,actorRole:role}),r=await e.request('quote-bridge',body);
+  assert.equal(r.status,200);assert.deepEqual(await r.json(),config.scriptPayload);
+ }
+ for(const [opts,auth,expected,calls] of [[{},true,503,0],[{...config,actorRole:'client'},true,403,0],[config,false,401,0],[{...config,persistentFailure:true},true,502,1],[{...config,scriptPayload:{...config.scriptPayload,source_key:'different'}},true,502,1]]){
+  const e=env(opts);assert.equal((await e.request('quote-bridge',body,{auth})).status,expected);assert.equal(e.network.length,calls);
+ }
+});

@@ -2,6 +2,15 @@ import {route,body,database,staff,runtime,selection,accepted,scriptRead,quotatio
 import {catalogSelection,catalogPage,detailSelection,sourceDetail} from '../_shared/source-catalog.ts';
 Deno.serve(route(async request=>{
  const db=database(),actor=await staff(request,db),b=await body(request),testMode=await runtime(db);
+ if(b.operation==='commercial_pdf'){
+  const choice=detailSelection(b,testMode,actor.role);
+  if(choice.source_sheet!=='FE_Cola')throw new Problem(422,'Selecciona una revisión de la cola de presupuestos');
+  const result=await scriptRead('commercial_pdf',choice);
+  if(result?.source_key!==choice.source_key)throw new Problem(502,'Revisión de PDF inesperada');
+  if(result.state==='pending')return {source_key:choice.source_key,state:'pending'};
+  if(result.state!=='ready'||typeof result.file_id!=='string'||!/^[A-Za-z0-9_-]{1,160}$/.test(result.file_id))throw new Problem(502,'Referencia de PDF no válida');
+  return {source_key:choice.source_key,state:'ready',file_id:result.file_id};
+ }
  if(b.operation==='source_detail'){
   const choice=detailSelection(b,testMode,actor.role);
   return sourceDetail(await scriptRead('source_detail',choice),choice);

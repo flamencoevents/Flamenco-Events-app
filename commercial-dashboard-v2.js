@@ -28,6 +28,7 @@ host.addEventListener('change',e=>{if(e.target.id==='fe-year-closed'){yearClosed
 host.addEventListener('submit',prepareReviewRequest);
 host.addEventListener('change',editQuoteDecision);
 host.addEventListener('submit',editQuoteDecision);
+host.addEventListener('submit',prepareExistingQuotePdf);
 host.addEventListener('submit',onSubmit);
 show('inicio');
 }
@@ -127,6 +128,38 @@ function formatRequest(r){
  return ['SOLICITUD DE CONTRATO · Flamenco Events','Cliente: '+r.client_name,'Lugar: '+r.venue,'Fecha: '+date,'Servicio: '+service,notes,'Referencia solicitud web: '+r.id,'Revisar presupuesto aceptado y condiciones antes de emitir contrato.'].filter(Boolean).join('\n');
 }
 function shareWhatsappUrl(r){return 'https://wa.me/?text='+encodeURIComponent(formatRequest(r))}
+function pdfForm(){
+ return '<form data-existing-pdf class="fe-card"><h3>PDF de un presupuesto registrado</h3><label>Número de presupuesto<input name="quote_number" required maxlength="11"></label><label>Revisión<input name="version" type="number" min="1" max="99" required></label><button>Preparar PDF</button><p role="status"></p></form>';
+}
+async function prepareExistingQuotePdf(event){
+ const form=event.target.closest('[data-existing-pdf]');
+ if(!form)return;
+ event.preventDefault();
+ if(!actor||!['admin','sales'].includes(role))return;
+ const number=form.elements.quote_number.value.trim(),version=Number(form.elements.version.value);
+ const sourceKey=number+'-v'+version,button=form.querySelector('button'),output=form.querySelector('[role=status]');
+ const epoch=lookupEpoch;
+ button.disabled=true;
+ output.textContent='Comprobando la revisión…';
+ try{
+  const response=await database.functions.invoke('quote-bridge',{body:{operation:'commercial_pdf',source_sheet:'FE_Cola',quote_number:number,version,source_key:sourceKey}});
+  if(epoch!==lookupEpoch||!form.isConnected)return;
+  if(response.error)throw response.error;
+  const result=response.data;
+  if(result?.source_key!==sourceKey)throw Error('La respuesta corresponde a otra revisión.');
+  if(result.state==='pending'){
+   output.textContent='Canva está preparando esta revisión. Vuelve a pulsar Preparar PDF para consultar el resultado.';
+   return;
+  }
+  if(result.state!=='ready'||typeof result.file_id!=='string'||!/^[A-Za-z0-9_-]{1,160}$/.test(result.file_id))throw Error('Referencia de archivo no válida.');
+  const link=document.createElement('a');
+  link.href='https://drive.google.com/uc?export=download&id='+encodeURIComponent(result.file_id);
+  link.textContent='Descargar PDF '+sourceKey;
+  link.target='_blank';link.rel='noopener noreferrer';
+  output.replaceChildren(link);
+ }catch(error){output.textContent='No se pudo preparar la revisión. '+(error.message||'Comprueba la conexión.');}
+ finally{button.disabled=false;}
+}
 function renderRequest(kind){return '<h2>Nuevo '+(kind==='presupuesto'?'presupuesto':'contrato')+'</h2><div class="fe-status"><b>Continúa la solicitud en WhatsApp.</b> Guarda aquí los datos y abre WhatsApp desde la ficha. Selecciona el grupo «PRESUPUESTOS SOLICITADOS AUTOM.» y envía el mensaje. El sistema existente interpreta /presupuesto, pide aclaraciones y espera /confirmar antes de generar Canva. La web no envía mensajes por sí sola. Las solicitudes de contrato siguen requiriendo revisión comercial: el bot no tiene una orden /contrato confirmada.</div><form class="fe-card" data-fe-request="'+kind+'"><label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Establecimiento o localidad"></label><label>Fecha del evento<input type="date" name="event_date"></label><label>Servicio, artistas, pases y duración<textarea name="event_description" required maxlength="5000" placeholder="Formación exacta; si son varios servicios, importes separados o total único."></textarea></label><div class="fe-fields"><label>Número de servicios<input name="service_count" type="number" min="1" max="12" value="1" required></label><label>Presentación de precios<select name="pricing_style"><option>Un único total</option><option>Separados por servicio</option><option>Por determinar</option></select></label><label>Tipo de cliente<select name="client_type"><option>Particular</option><option>Empresa</option></select></label><label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label>Transporte<select name="transport"><option>Coche</option><option>Avión</option><option>Por determinar</option></select></label><label>Importe acordado o referencia<input name="price" placeholder="Por calcular"></label><label>Número de presupuesto anterior (contratos)<input name="quote_number" placeholder="Si ya existe"></label></div><label>Desplazamientos, noches, dietas, extras, IVA / IRPF y condiciones<textarea name="request_notes" maxlength="3000" placeholder="Km, coches, gasolina, avión, hotel, dietas, peajes, comisión, detalles de factura..."></textarea></label><button type="submit">Guardar y preparar WhatsApp</button></form><h3>Solicitudes registradas</h3><p id="fe-action-note" role="status"></p><div class="fe-list">'+requests.filter(x=>x.kind===kind).map(r=>'<article class="fe-card"><h3>'+safe(r.client_name)+'</h3><p>'+safe(r.venue)+' · '+dateHuman(r.event_date)+'</p><span class="fe-badge">'+safe(r.status)+'</span><p class="fe-muted">Registrada: '+new Date(r.created_at).toLocaleDateString('es-ES')+'</p><div class="fe-details"><a href="'+safe(shareWhatsappUrl(r))+'" target="_blank" rel="noopener noreferrer">Abrir WhatsApp con la solicitud</a><button type="button" class="fe-alt" data-fe-copy="'+safe(r.id)+'">Copiar texto</button></div><p class="fe-muted">Selecciona el grupo y pulsa Enviar. El enlace no confirma la entrega. '+(kind==='contrato'?'La solicitud de contrato no genera automáticamente el PDF.':'El bot te pedirá confirmar el presupuesto antes de generar Canva.')+'</p></article>').join('')+'</div>'}
 function quoteDraft(key, decision){
  const snapshot=decision.snapshot;
@@ -256,7 +289,7 @@ function renderBodas(){
  '<p><a href="https://www.bodas.net/emp-Acceso.php" target="_blank" rel="noopener noreferrer">Abrir área de empresas de Bodas.net</a></p>'+
  '<p class="fe-muted">El envío automático está pendiente de conectar el WhatsApp Business de Azahara.</p></div>';
 }
-function render(){const host=el('fe-commercial-dashboard');if(!host)return;if(active==='inicio')host.innerHTML=renderCalendar();if(active==='fechas')host.innerHTML=renderClosed();if(active==='presupuesto'||active==='contrato')host.innerHTML=renderRequest(active);if(active==='enviados')host.innerHTML=renderSent();if(active==='clientes')host.innerHTML=renderClients();if(active==='bodas')host.innerHTML=renderBodas();if(active==='otras')host.innerHTML='<h2>Funciones adicionales</h2><p class="fe-muted">Acceso al sistema previo de solicitudes, mensajes, tareas, avisos, cambios solicitados y herramientas auxiliares. Este apartado mantiene los controles existentes.</p>';}
+function render(){const host=el('fe-commercial-dashboard');if(!host)return;if(active==='inicio')host.innerHTML=renderCalendar();if(active==='fechas')host.innerHTML=renderClosed();if(active==='presupuesto'||active==='contrato')host.innerHTML=(active==='presupuesto'?pdfForm():'')+renderRequest(active);if(active==='enviados')host.innerHTML=renderSent();if(active==='clientes')host.innerHTML=renderClients();if(active==='bodas')host.innerHTML=renderBodas();if(active==='otras')host.innerHTML='<h2>Funciones adicionales</h2><p class="fe-muted">Acceso al sistema previo de solicitudes, mensajes, tareas, avisos, cambios solicitados y herramientas auxiliares. Este apartado mantiene los controles existentes.</p>';}
 async function onSubmit(e){const form=e.target.closest('[data-fe-request],[data-fe-event],[data-fe-upload-event],[data-fe-upload-ledger],[data-fe-assign-event],[data-fe-assign-ledger],[data-fe-add-artist]');if(!form)return;e.preventDefault();const button=form.querySelector('button[type=submit]');button.disabled=true;
 try{
 if(form.hasAttribute('data-fe-add-artist')){

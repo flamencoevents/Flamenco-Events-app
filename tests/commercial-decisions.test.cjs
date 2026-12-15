@@ -7,16 +7,7 @@ const {JSDOM}=require('jsdom');
 test('exact revision, retries, draft and access in isolated PostgreSQL',async()=>{
  const db=new PGlite();
  try{
- await db.exec(`create role anon; create role authenticated; create schema auth; create schema app_private;
- create table auth.users(id uuid primary key);
- insert into auth.users values ('00000000-0000-0000-0000-000000000001');
- create function auth.uid() returns uuid language sql as $$ select '00000000-0000-0000-0000-000000000001'::uuid $$;
- create function app_private.is_staff() returns boolean language sql as $$ select current_setting('test.profile',true) in ('admin','sales') $$;
- create table fe_quote_followups(source_key text primary key,quote_number text,revision integer,brand text,event_date date,venue text,pdf_url text,commercial_status text);
- insert into fe_quote_followups values ('TEST-v1','TEST',1,'FLAMENCO_EVENTS','2031-04-03','Lugar ficticio',null,'ENVIADO');
- create table accepted_quote_terms(id uuid,quote_number text,version int,total_payable_eur numeric,deposit_payable_eur numeric,billing_mode text,tax_details jsonb);
- insert into accepted_quote_terms values (null,'TEST',2,700,0,'test',null);
- grant usage on schema app_private to authenticated;`);
+ await db.exec(fs.readFileSync('tests/commercial-decisions-fixture.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261215090000_commercial_quote_decisions.sql','utf8'));
  const save=async(version,state,name=null)=>(await db.query('select * from save_commercial_quote($1,$2,$3,$4)',['TEST-v1',version,state,name])).rows[0];
  await db.exec("set role authenticated; set test.profile='sales'");
@@ -60,5 +51,17 @@ test('staff entry opens the exact draft, saves the client and reopens after relo
  form.elements.client_name.value='Cliente ficticio';form.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));
  await new Promise(setImmediate);await ui.load({id:'staff'},'admin');
  assert.equal(document.querySelector('[data-quote-draft]').elements.client_name.value,'Cliente ficticio');
+ document.querySelector('[data-fe-section="presupuesto"]').click();
+ let requests=0;
+ db.functions={invoke:async(name,{body})=>{
+  assert.equal(name,'quote-bridge');assert.deepEqual({...body},{operation:'commercial_pdf',source_sheet:'FE_Cola',source_key:'X26-P900001-v2',quote_number:'X26-P900001',version:2});
+  return {data:++requests===1?{source_key:body.source_key,state:'pending'}:{source_key:body.source_key,state:'ready',file_id:'fixture_pdf'}};
+ }};
+ const pdfForm=document.querySelector('[data-existing-pdf]');
+ pdfForm.elements.quote_number.value='X26-P900001';pdfForm.elements.version.value='2';
+ pdfForm.requestSubmit();await new Promise(setImmediate);
+ assert.match(pdfForm.textContent,/preparando/);
+ pdfForm.requestSubmit();await new Promise(setImmediate);
+ assert.equal(pdfForm.querySelector('a').href,'https://drive.google.com/uc?export=download&id=fixture_pdf');
  dom.window.close();
 });
