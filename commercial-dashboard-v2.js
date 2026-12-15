@@ -661,7 +661,7 @@ function quoteSummary(d){
 
   const taxes=!costs.pending.length?quoteTaxEstimate(subCents,billing.mode,details.vat==='review'):null;
   const reference=taxes?.total??subCents;
-  const financialDifference=Number.isSafeInteger(final)&&reference!==null
+  const financialDifference=title&&Number.isSafeInteger(final)&&reference!==null
     ?pair(taxes?'Diferencia entre la estimación y el importe indicado':'Diferencia entre el subtotal y el importe indicado',eur(final-reference)):'';
   const taxRows=taxes?(
     pair(taxes.reservation!==null?'Base imponible orientativa de la reserva':'Base imponible orientativa',eur(taxes.base))
@@ -674,15 +674,15 @@ function quoteSummary(d){
    +costs.items.map(r=>pair(r.label,eur(r.value))).join('')
    +(withWedding?pair('Comisión wedding (10 %)',money(weddingCents)):'')
    +pair('Subtotal conocido antes de ajustes e impuestos',money(subCents))
-   +taxRows+financialDifference+pair(title,money(final))+'</dl>';
+   +taxRows+financialDifference+(title?pair(title,money(final)):'')+'</dl>';
  }
  const pricing=spec.mode==='alternatives'
   ?spec.lines.map((l,i)=>'<h5>Opción '+(i+1)+'</h5>'+breakdown([pricedLines[i]],l.priceCents,'Precio final opción '+(i+1))).join('')
    +'<p class="fe-muted">Los gastos comunes se muestran en cada alternativa. El cliente elige una opción. Los precios no se suman.</p>'
-  :breakdown(pricedLines,spec.totalCents,'Precio final conjunto');
+  :breakdown(pricedLines,null,null);
  const baseNote='<p class="fe-muted">'+(costs.items.length?safe('Subtotal de gastos registrados: '+eur(costs.knownCents)+'. '):'')
   +(costs.pending.length?safe('Gastos pendientes: '+costs.pending.join(', ')+'. '):'')
-  +safe('El IVA y el total fiscal son orientativos según los parámetros actuales; revisa si son aplicables antes de emitir. Si indicaste un total final, la diferencia no se añade de nuevo.')+'</p>';
+  +safe('El IVA y el total fiscal son orientativos según los parámetros actuales; revisa si son aplicables antes de emitir. El importe definitivo se revisa en el PDF.')+'</p>';
  const routes=(plan.cars||[]).map((car,i)=>pair('Vehículo '+(i+1),car.origin+(car.km===null?' · Km pendientes':' · '+car.km+' km de ida'))).join('');
  const f=plan.flight?pair('Vuelos',plan.flight.from+' → '+plan.flight.to+' · '+plan.flight.out+' / '+plan.flight.back+' · '+plan.flight.pax+' viajeros'):'';
  const extraRows=[['Tipo de cliente',quoteClientKind(billing)],['Comisión wedding',val('commission')],['Sonido e iluminación',val('sound')],['Tarima',val('stage')],['Descripción de extras',details.extras_text],['Modalidad fiscal',QUOTE_BILLING_LABELS[billing.mode]],['IVA',details.vat?'Revisar antes de emitir':billing.mode==='individual_reservation'?'Reserva anticipada; revisar también el resto del servicio':'Según la operación, no el medio de pago'],...(billing.mode==='business_full_invoice'?[['Importe a facturar','100 % del presupuesto'],['IRPF','15 % profesional, cuando proceda y previa revisión']]:[]),['Facturación',details.invoice_details],['Condiciones',details.conditions]];
