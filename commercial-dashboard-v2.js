@@ -11,6 +11,7 @@ const docLink=(url,label)=>docUrl(url)?'<a href="'+safe(docUrl(url))+'" target="
 let accountSources=new Map(),lookupEpoch=0;
 let database=null,actor=null,role=null,active='inicio',calMonth=new Date().getMonth(),calYear=new Date().getFullYear(),yearClosed=calYear,closed=[],quotes=[],clientEvents=[],requests=[],selectedClient=null,portalTasks=[],portalPayments=[],portalContracts=[],portalChanges=[],portalMessages=[],portalDocuments=[],attachments=[],artistRoster=[],artistAssignments=[],verifiedArtistFees=[],quoteTerms=[],reviewContacts=[],manualCanvaRows=[];
 function init(db){database=db;const nav=el('fe-commercial-main-nav'),host=el('fe-commercial-dashboard');if(!db||!nav||!host)return;
+host.addEventListener('change',saveSentQuoteStatus);
 nav.innerHTML='<button data-fe-section="inicio">Inicio · Calendario</button><button data-fe-section="fechas">Fechas cerradas</button><button data-fe-section="presupuesto">Nuevo presupuesto</button><button data-fe-section="contrato">Nuevo contrato</button><button data-fe-section="enviados">Presupuestos enviados</button><button data-fe-section="clientes">Nuestros clientes</button><button data-fe-section="bodas">Bodas.net</button><button data-fe-section="otras">Otras funciones</button>';
 nav.addEventListener('click',e=>{const b=e.target.closest('[data-fe-section]');if(b){const hash='#'+b.dataset.feSection;if(location.hash!==hash)history.pushState(null,'',hash);show(b.dataset.feSection)}});
 host.addEventListener('click',e=>{const prev=e.target.closest('[data-fe-month]');if(prev){const delta=Number(prev.dataset.feMonth),d=new Date(calYear,calMonth+delta,1);calYear=d.getFullYear();calMonth=d.getMonth();selectedCalendarDay=null;render();host.querySelector('[data-fe-month="'+delta+'"]')?.focus();return}const day=e.target.closest('[data-fe-calendar-day]');if(day){const value=Number(day.dataset.feCalendarDay);selectedCalendarDay=selectedCalendarDay===value?null:value;render();host.querySelector('[data-fe-calendar-day="'+value+'"]')?.focus();return}const target=e.target.closest('[data-fe-client]');if(target){selectedClient=target.dataset.feClient;render();return}const go=e.target.closest('[data-fe-edit-portal]');if(go){selectedClient=go.dataset.feEditPortal;render();return}const copy=e.target.closest('[data-fe-copy]');if(copy){const request=requests.find(x=>x.id===copy.dataset.feCopy);if(request&&usesLegacyQuote(request)){const message=formatRequest(request);if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(message).then(()=>{el('fe-action-note').textContent='Texto copiado. Selecciona el grupo en WhatsApp, pega el mensaje y envíalo.'}).catch(()=>{el('fe-action-note').textContent='No se pudo copiar: selecciona el texto desde la ficha.'})}else el('fe-action-note').textContent=message}return}});
@@ -824,13 +825,19 @@ function compareQuoteChronology(a,b){
 const COMMERCIAL_QUOTE_LABELS=Object.freeze({
  ENVIADO:'Enviado',CONFIRMADO:'Confirmado',CANCELADO:'Cancelado',CERRADO:'Contrato solicitado',PENDIENTE_ENVIO:'Pendiente de envío'
 });
-function compactQuoteRow(number,url,status,trial=false){
+const SENT_QUOTE_EDITABLE=Object.freeze(['ENVIADO','CONFIRMADO','CANCELADO']);
+function sentQuotePanelState(row){
+ const status=row?.panel_status,at=row?.panel_status_changed_at;
+ if(status===null&&at===null)return {status:'ENVIADO',at:''};
+ return SENT_QUOTE_EDITABLE.includes(status)&&typeof at==='string'&&Number.isFinite(Date.parse(at))?{status,at}:null;
+}
+function compactQuoteRow(number,url,status,trial=false,edit=null){
  const options=trial?[[status,status]]:[['ENVIADO','Enviado'],['CONFIRMADO','Confirmado'],['CANCELADO','Cancelado']];
  if(!trial&&!options.some(([value])=>value===status))options.unshift([status,COMMERCIAL_QUOTE_LABELS[status]]);
  const label=trial?'Estado de la prueba interna':'Estado del presupuesto '+number;
  return '<li class="fe-compact-quote-row"><span class="fe-compact-quote-number">'+
   (docLink(url,number)||safe(number))+'</span><select class="fe-compact-quote-status" aria-label="'+safe(label)+'"'+
-  (trial?'':' aria-describedby="fe-compact-status-note"')+' disabled>'+
+  (edit?' data-fe-sent-source="'+safe(edit.source)+'" data-fe-sent-key="'+safe(edit.key)+'" data-fe-sent-at="'+safe(edit.at)+'" data-fe-sent-current="'+safe(status)+'"':' disabled')+'>'+
   options.map(([value,name])=>'<option value="'+safe(value)+'"'+(value===status?' selected':'')+'>'+safe(name)+'</option>').join('')+
   '</select></li>';
 }
@@ -850,19 +857,52 @@ function renderSent(){
   if(x.is_test||!n||!Object.hasOwn(COMMERCIAL_QUOTE_LABELS,x.commercial_status)||!Number.isInteger(x.revision)||x.source_key!==n+'-v'+x.revision)continue;
   const key=canonicalQuoteNumber(n),prev=latest.get(key);if(!prev||x.revision>prev.revision)latest.set(key,{...x,number:n});
  }
- const rows=[...latest.values()];
+ const rows=[...latest.values()].map(q=>{
+  const state=q.commercial_status==='ENVIADO'?sentQuotePanelState(q):null;
+  return state?{...q,commercial_status:state.status,edit:{source:'followup',key:q.source_key,at:state.at}}:q;
+ });
  const included=new Set(latest.keys()),canvaIds=new Set();
- const historical=manualCanvaRows.map(manualCanvaHistory).filter(Boolean).sort(compareQuoteChronology);
+ const historical=manualCanvaRows.map(row=>{const parsed=manualCanvaHistory(row);return parsed?{...parsed,row}:null;}).filter(Boolean).sort(compareQuoteChronology);
  for(const item of historical){
   const n=canonicalQuoteNumber(item.number);if(included.has(n)||canvaIds.has(item.canvaId))continue;
   included.add(n);canvaIds.add(item.canvaId);
   // No guessed Canva URL; this record is proof of manual follow-up, not a document permission.
-  rows.push({number:item.number,pdf_url:'',commercial_status:'ENVIADO'});
+  const state=typeof item.row.id==='string'&&/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(item.row.id)?sentQuotePanelState(item.row):null;
+  rows.push({number:item.number,pdf_url:'',commercial_status:state?.status||'ENVIADO',edit:state?{source:'canva',key:item.row.id,at:state.at}:null});
  }
- const markup=rows.sort(compareQuoteChronology).map(x=>compactQuoteRow(x.number,x.pdf_url,x.commercial_status)).join('');
+ const markup=rows.sort(compareQuoteChronology).map(x=>compactQuoteRow(x.number,x.pdf_url,x.commercial_status,false,x.edit)).join('');
  return '<h2>Presupuestos enviados</h2>'+(markup?
-  '<p id="fe-compact-status-note" class="fe-muted">Estados de solo lectura por ahora.</p><ul class="fe-compact-quote-list">'+markup+'</ul>':
+  '<div id="fe-compact-status-note" class="fe-muted" role="status" aria-live="polite"></div><ul class="fe-compact-quote-list">'+markup+'</ul>':
   '<p>No constan presupuestos sincronizados en el seguimiento comercial.</p>')+renderInternalPilotPdfs(requests);
+}
+async function saveSentQuoteStatus(e){
+ const select=e.target.closest('select[data-fe-sent-key]');
+ if(!select||select.disabled||!actor||!database||!['admin','sales'].includes(role))return;
+ const {feSentKey:key,feSentSource:source,feSentAt:at,feSentCurrent:previous}=select.dataset;
+ const next=select.value,owner=actor.id;
+ if(next===previous)return;
+ if(!SENT_QUOTE_EDITABLE.includes(next)||!SENT_QUOTE_EDITABLE.includes(previous)){select.value=previous;return;}
+ const feedback=(message)=>{const note=el('fe-compact-status-note');if(active==='enviados'&&actor?.id===owner&&note)note.textContent=message;};
+ select.disabled=true;feedback('Guardando estado…');
+ try{
+  const result=await database.rpc('set_sent_quote_panel_status',{p_source:source,p_key:key,p_expected_at:at||null,p_next:next});
+  if(actor?.id!==owner)return;
+  if(result?.error)throw result.error;
+  const saved=result?.data?.[0],state=sentQuotePanelState(saved);
+  if(!state||!state.at||state.status!==next){
+   select.value=previous;
+   feedback('El estado cambió en otra sesión o ya no está disponible. Recarga antes de volver a intentarlo.');
+   return;
+  }
+  const row=source==='followup'?quotes.find(q=>q.source_key===key):manualCanvaRows.find(d=>d.id===key);
+  if(row){row.panel_status=saved.panel_status;row.panel_status_changed_at=saved.panel_status_changed_at;}
+  if(select.isConnected){select.dataset.feSentAt=state.at;select.dataset.feSentCurrent=next;select.value=next;}
+  else if(active==='enviados')render();
+  feedback('Estado guardado: '+COMMERCIAL_QUOTE_LABELS[next]+'.');
+ }catch{
+  select.value=previous;
+  feedback('No se pudo verificar el cambio. Recarga para consultar el estado guardado.');
+ }finally{if(select.isConnected)select.disabled=false;}
 }
 const bodasReviewUrl='https://www.bodas.net/musica/flamenco-events--e122203/opiniones';
 const googleReviewKey='fe-google-review-url';
@@ -1017,7 +1057,7 @@ finally{button.disabled=false}
 }
 async function load(a,r,contacts=[]){clearAccountLinks();const lookup=lookupEpoch;actor=a;role=r;reviewContacts=contacts;if(!database||!a||!['admin','sales'].includes(r))return;const results=await Promise.all([
 database.from('accounts_event_catalog').select('year,source_row,event_date,venue,client_label,schedule,quote_number,source_link,quotation_url,contract_url,account_values').in('year',[2026,2027]).limit(1000),
-database.from('fe_quote_followups').select('source_key,quote_number,revision,commercial_status,pdf_url,is_test').order('synced_at',{ascending:false}).limit(1000),
+database.from('fe_quote_followups').select('source_key,quote_number,revision,commercial_status,pdf_url,is_test,panel_status,panel_status_changed_at').order('synced_at',{ascending:false}).limit(1000),
 database.from('events').select('id,title,venue,event_date,performance,status,is_test,quotation_url,contract_url,wardrobe,repertoire,schedule_notes,onsite_contact,quote_terms_id,enquiry_id').limit(1000),
 database.from('commercial_document_requests').select('*').order('created_at',{ascending:false}).limit(300),
 database.from('event_tasks').select('event_id,title,completed').limit(1000),
@@ -1032,7 +1072,7 @@ database.from('fe_artist_assignments').select('id,artist_id,event_id,catalog_yea
 database.from('fe_quote_artist_cost_lines').select('quote_number,artist_id,fee_eur,source_reference').limit(1000),
 database.from('accepted_quote_terms').select('id,quote_number').limit(1000),
 database.from('accounts_year_catalog').select('year,source_url').in('year',[2026,2027]),
-database.from('commercial_document_requests').select('kind,status,request_notes').eq('kind','presupuesto').eq('status','Enviado manualmente').like('request_notes',MANUAL_CANVA_PREFIX+'%').order('created_at',{ascending:false}).limit(500)
+database.from('commercial_document_requests').select('id,kind,status,request_notes,panel_status,panel_status_changed_at').eq('kind','presupuesto').eq('status','Enviado manualmente').like('request_notes',MANUAL_CANVA_PREFIX+'%').order('created_at',{ascending:false}).limit(500)
 ]);if(lookup!==lookupEpoch)return;
 for(const item of results[15].data||[]){const yr=Number(item.year),link=accountsSourceUrl(yr,item.source_url);if(link)accountSources.set(yr,link);}
 const names=['fechas','presupuestos','clientes','solicitudes','tareas cliente','pagos cliente','contratos cliente','cambios cliente','mensajes cliente','documentos cliente','adjuntos comerciales','catálogo de artistas','asignaciones de artistas','costes individuales verificados','referencias de presupuestos','enlaces a las cuentas','histórico manual de Canva'];const errors=[];results.forEach((x,i)=>{if(x.error)errors.push(names[i]+': '+x.error.message)});
