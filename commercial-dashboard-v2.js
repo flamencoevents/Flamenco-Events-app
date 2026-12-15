@@ -793,21 +793,40 @@ function internalPilotPdf(r){
   return {url:'https://drive.google.com/file/d/'+x.file_id+'/view',totalCents:x.total_cents};
  }catch{return null;}
 }
+const COMMERCIAL_QUOTE_LABELS=Object.freeze({
+ ENVIADO:'Enviado',CONFIRMADO:'Confirmado',CANCELADO:'Cancelado',CERRADO:'Contrato solicitado',PENDIENTE_ENVIO:'Pendiente de envío'
+});
+function compactQuoteRow(number,url,status,trial=false){
+ const options=trial?[[status,status]]:[['ENVIADO','Enviado'],['CONFIRMADO','Confirmado'],['CANCELADO','Cancelado']];
+ if(!trial&&!options.some(([value])=>value===status))options.unshift([status,COMMERCIAL_QUOTE_LABELS[status]]);
+ const label=trial?'Estado de la prueba interna':'Estado del presupuesto '+number;
+ return '<li class="fe-compact-quote-row"><span class="fe-compact-quote-number">'+
+  (docLink(url,number)||safe(number))+'</span><select class="fe-compact-quote-status" aria-label="'+safe(label)+'"'+
+  (trial?'':' aria-describedby="fe-compact-status-note"')+' disabled>'+
+  options.map(([value,name])=>'<option value="'+safe(value)+'"'+(value===status?' selected':'')+'>'+safe(name)+'</option>').join('')+
+  '</select></li>';
+}
 function renderInternalPilotPdfs(rows){
  const used=new Set();
  const html=rows.map(r=>{
   const pdf=internalPilotPdf(r);if(!pdf||used.has(pdf.url))return '';used.add(pdf.url);
-  return '<article class="fe-card"><h4>'+safe(r.client_name)+'</h4><p>'+safe(r.venue)+' · '+dateHuman(r.event_date)+'</p>'
-   +'<p><span class="fe-badge">Prueba interna · Copia recibida en WhatsApp</span></p>'
-   +'<p>Importe de prueba: '+safe(QUOTE_PRICE.format(pdf.totalCents/100))+'</p>'+docLink(pdf.url,'Abrir PDF de prueba')+'</article>';
+  // A test draft has no verified official quote number.
+  return compactQuoteRow('Prueba interna',pdf.url,'Copia interna recibida',true);
  }).join('');
- return html?'<section aria-labelledby="fe-internal-pilots-title"><h3 id="fe-internal-pilots-title">Pruebas internas</h3><div class="fe-list">'+html+'</div></section>':'';
+ return html?'<section aria-labelledby="fe-internal-pilots-title"><h3 id="fe-internal-pilots-title">Pruebas internas</h3><ul class="fe-compact-quote-list">'+html+'</ul></section>':'';
 }
 function renderSent(){
-const arr=quotes.filter(x=>x.commercial_status==='ENVIADO'&&!x.is_test);
-let html='<h2>Presupuestos enviados · No cerrados</h2><p class="fe-muted">Se muestran únicamente los presupuestos registrados como ENVIADO en el seguimiento comercial. La ausencia de una fila no equivale a que un presupuesto esté cerrado.</p><div class="fe-list">';
-for(const x of arr){html+='<article class="fe-card"><h3>'+safe(x.client_label||'Cliente por identificar')+'</h3><p>'+safe(x.venue||'Lugar pendiente')+' · '+dateHuman(x.event_date)+'</p><p>Presupuesto '+safe(x.quote_number||'—')+' · Enviado: '+dateHuman(x.sent_at?.slice(0,10))+'</p><p>'+safe(x.reminder_status||'Sin aviso')+(x.expires_at?' · Vence '+dateHuman(x.expires_at.slice(0,10)):'')+'</p>'+docLink(x.pdf_url,'Consultar presupuesto')+'</article>'}
-return html+(arr.length?'':'<p>No constan presupuestos abiertos sincronizados en el seguimiento comercial.</p>')+'</div>'+renderInternalPilotPdfs(requests)}
+ const latest=new Map();
+ for(const x of quotes){
+  const n=String(x.quote_number??'').trim();
+  if(x.is_test||!n||!Object.hasOwn(COMMERCIAL_QUOTE_LABELS,x.commercial_status)||!Number.isInteger(x.revision)||x.source_key!==n+'-v'+x.revision)continue;
+  const prev=latest.get(n);if(!prev||x.revision>prev.revision)latest.set(n,x);
+ }
+ const rows=[...latest].map(([n,x])=>compactQuoteRow(n,x.pdf_url,x.commercial_status)).join('');
+ return '<h2>Presupuestos enviados</h2>'+(rows?
+  '<p id="fe-compact-status-note" class="fe-muted">Estados de solo lectura por ahora.</p><ul class="fe-compact-quote-list">'+rows+'</ul>':
+  '<p>No constan presupuestos sincronizados en el seguimiento comercial.</p>')+renderInternalPilotPdfs(requests);
+}
 const bodasReviewUrl='https://www.bodas.net/musica/flamenco-events--e122203/opiniones';
 const googleReviewKey='fe-google-review-url';
 function reviewMarkup(event,contact={},historical=false){
@@ -885,7 +904,7 @@ function renderBodas(){
  '<p><a href="https://www.bodas.net/emp-Acceso.php" target="_blank" rel="noopener noreferrer">Abrir área de empresas de Bodas.net</a></p>'+
  '<p class="fe-muted">El envío automático está pendiente de conectar el WhatsApp Business de Azahara.</p></div>';
 }
-function render(){const host=el('fe-commercial-dashboard');if(!host)return;if(active==='inicio')host.innerHTML=renderCalendar();if(active==='fechas')host.innerHTML=renderClosed();if(active==='presupuesto'){
+function render(){const host=el('fe-commercial-dashboard');if(!host)return;host.parentElement.dataset.feCommercialSection=active;if(active==='inicio')host.innerHTML=renderCalendar();if(active==='fechas')host.innerHTML=renderClosed();if(active==='presupuesto'){
  const open=host.querySelector('form[data-quote-wizard]');
  if(open){restoreQuoteDraft(open);return;} // Server refreshes must not rebuild the editor.
  if(host.querySelector('[data-quote-receipt]'))return;
@@ -961,7 +980,7 @@ finally{button.disabled=false}
 }
 async function load(a,r,contacts=[]){clearAccountLinks();const lookup=lookupEpoch;actor=a;role=r;reviewContacts=contacts;if(!database||!a||!['admin','sales'].includes(r))return;const results=await Promise.all([
 database.from('accounts_event_catalog').select('year,source_row,event_date,venue,client_label,schedule,quote_number,source_link,quotation_url,contract_url,account_values').in('year',[2026,2027]).limit(1000),
-database.from('fe_quote_followups').select('source_key,quote_number,client_label,venue,event_date,commercial_status,sent_at,expires_at,reminder_status,pdf_url,is_test').limit(1000),
+database.from('fe_quote_followups').select('source_key,quote_number,revision,commercial_status,pdf_url,is_test').order('synced_at',{ascending:false}).limit(1000),
 database.from('events').select('id,title,venue,event_date,performance,status,is_test,quotation_url,contract_url,wardrobe,repertoire,schedule_notes,onsite_contact,quote_terms_id,enquiry_id').limit(1000),
 database.from('commercial_document_requests').select('*').order('created_at',{ascending:false}).limit(300),
 database.from('event_tasks').select('event_id,title,completed').limit(1000),
