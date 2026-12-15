@@ -8,15 +8,15 @@ const read=(start,end)=>{
   const a=source.indexOf(start),b=source.indexOf(end,a+start.length);
   assert(a>=0&&b>a);return source.slice(a,b);
 };
-test('Nuevo presupuesto keeps the direct flow as primary and WhatsApp as optional',()=>{
+test('Nuevo presupuesto does not ask staff to use WhatsApp to create the quote',()=>{
   const ctx=vm.createContext({requests:[]});
   vm.runInContext(read('function renderRequest(kind)','function quoteDraft('),ctx);
   const quote=ctx.renderRequest('presupuesto');
   assert.match(quote,/<b>Prepara el presupuesto desde el panel.<\/b>/);
   assert.doesNotMatch(quote,/Continúa la solicitud en WhatsApp|Selecciona el grupo/);
-  assert.match(quote,/<button type="submit" value="direct">Guardar y pasar a revisión<\/button><details[^>]*><summary>Otra opción: WhatsApp<\/summary>/);
-  assert.match(quote,/<button type="submit" value="whatsapp">Guardar para continuar en WhatsApp<\/button>/);
-  assert.match(quote,/No se envía ningún mensaje automáticamente/);
+  assert.match(quote,/<button type="submit" value="direct">Guardar y pasar a revisión<\/button>/);
+  assert.doesNotMatch(quote,/Guardar para continuar en WhatsApp|value="whatsapp"/);
+  assert.match(quote,/No necesitas abrir WhatsApp para crear el presupuesto/);
   const contract=ctx.renderRequest('contrato');
   assert.match(contract,/Continúa la solicitud en WhatsApp/);
   assert.doesNotMatch(contract,/value="direct"/);
