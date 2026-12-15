@@ -167,3 +167,13 @@
 
 /* En el asistente solo se muestran su título y su navegación. */
 :root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) #workspace>:is(#heading,#identity){display:none}
+
+.fe-quote-review-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.fe-quote-review-grid>div{min-width:0;background:#fff;border:1px solid #e6d6c3;border-radius:8px;padding:10px 12px}
+.fe-quote-review-grid h4{margin:0 0 7px;color:#684725}
+.fe-quote-review-grid h4:not(:first-child){margin-top:12px}
+.fe-quote-review-grid dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin:0;gap:4px 10px;font-size:13px}
+.fe-quote-review-grid dd{margin:0;font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere}
+.fe-quote-review-grid ul{margin:0 0 6px;padding-left:18px}
+.fe-quote-review-wide{grid-column:1/-1}
+@media(max-width:620px){.fe-quote-review-grid{grid-template-columns:minmax(0,1fr)}}
