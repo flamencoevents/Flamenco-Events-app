@@ -10,10 +10,13 @@ function eligible(spec){
  return spec?.mode==='bundle'&&Array.isArray(spec.lines)&&spec.lines.length>=1&&spec.lines.length<=2&&spec.plan?.transport==='Coche';
 }
 function freezeForm(row){
- if(!row||!keys.every((k,i)=>typeof row[k]==='string'&&row[k].length<=max[i])||
-    !/^\d{4}-\d{2}-\d{2}$/.test(row.event_date)||row.client_name.length<2||row.venue.length<2||
-    !row.request_notes.startsWith('FE_QUOTE_SPEC_V1 '))return null;
- return Object.freeze(Object.fromEntries(keys.map(k=>[k,row[k]])));
+ if(!row||!keys.every(k=>typeof row[k]==='string'))return null;
+ const form=Object.fromEntries(keys.map(k=>[k,row[k].trim()]));
+ if(!keys.every((k,i)=>form[k].length<=max[i]&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(form[k]))||
+    !/^\d{4}-\d{2}-\d{2}$/.test(form.event_date)||form.client_name.length<2||form.venue.length<2||
+    !form.event_description||!form.request_notes.startsWith('FE_QUOTE_SPEC_V1 ')||
+    new TextEncoder().encode(JSON.stringify(form)).length>5400)return null;
+ return Object.freeze(form);
 }
 function parseReview(data,id){
  if(data?.request_id!==id||data.currency!=='EUR'||!cents(data.reviewed_total_cents)||typeof data.confirmation_ticket!=='string'||
@@ -53,7 +56,7 @@ function create(invoke,remember){
   if(typeof owner!=='string'||!owner||!UUID.test(id||'')||!active())return {phase:'unavailable'};
   const previous=recover(owner,id);if(previous)return previous;
   if(!eligible(spec))return {phase:'legacy',reason:'unsupported'};
-  const source=freezeForm(row);if(!source)return {phase:'unavailable'};
+  const source=freezeForm(row);if(!source)return {phase:'invalid_form'};
   let capability;
   try{capability=await invoke({operation:capsOp});}catch{return {phase:'unavailable'};}
   if(!active())return {phase:'unavailable'};
