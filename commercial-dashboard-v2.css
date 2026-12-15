@@ -145,3 +145,21 @@
 .fe-quote-actions [data-wiz-next],.fe-quote-actions button[type=submit]{margin-left:auto}
 .fe-quote-recap{background:#fffaf0;border:1px solid #e6d6c3;border-radius:8px;padding:10px}
 @media(max-width:540px){.fe-main-panel form[data-quote-wizard]{padding:12px}.fe-quote-progress li{padding:5px 7px}}
+
+/* Fondo de la página del asistente; conserva las tarjetas y controles claros. */
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]),
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) body{background:#080808!important;color:#f6efe5!important}
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) body{min-height:100vh}
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) #workspace,
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) #fe-commercial-dashboard{background:transparent!important;color:#f6efe5;border-color:transparent}
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) #workspace>h1,
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) .fe-quote-head h2{color:#f6efe5}
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) #workspace>#identity,
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) #workspace>#fe-commercial-alert,
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) header small{color:#d8cab9}
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) body>header{background:#080808;color:#f6efe5;border-bottom-color:#40342a}
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) .fe-brand-logo{box-sizing:border-box;background:#fff;border-radius:8px;padding:4px 8px}
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) .management-notice{background:#161310!important;color:#f1ddc2!important;border-color:#40342a}
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) .fe-quote-head>a{color:#edc796}
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) .fe-quote-progress li:not([aria-current=step]){border-color:#786854;color:#f6efe5}
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) .fe-quote-head>a:focus-visible{outline:2px solid #edc796;outline-offset:3px}
