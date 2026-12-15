@@ -293,3 +293,23 @@ test('compact historical quote references deduplicate and sort by quote year the
  assert.doesNotMatch(page,/NO MOSTRAR|2026-03-08|DAabcd|canva\.com|<article/);
  assert.equal(api.usesLegacyQuote(manual[0]),false);
 });
+
+test('sent quote states save using the latest version and reject stale edits',async()=>{
+ const note={textContent:''},testCtx={window:{},document:{getElementById:()=>note},URL};
+ const row={source_key:'15526-v1',quote_number:'15526',revision:1,commercial_status:'ENVIADO',is_test:false,panel_status:null,panel_status_changed_at:null};
+ const callList=[],version='2026-12-15T22:32:00Z';
+ const db={async rpc(name,args){callList.push([name,JSON.parse(JSON.stringify(args))]);return {data:callList.length===1?[{panel_status:'CONFIRMADO',panel_status_changed_at:version}]:[]};}};
+ vm.runInNewContext(source.replace('})(window);','root.check={renderSent,saveSentQuoteStatus,setup:(db,row)=>{active="enviados";actor={id:"staff"};role="sales";database=db;quotes=[row]}};})(window);'),testCtx);
+ const ui=testCtx.window.check;ui.setup(db,row);
+ assert.match(ui.renderSent(),/data-fe-sent-key="15526-v1"/);
+ const control={dataset:{feSentKey:'15526-v1',feSentSource:'followup',feSentAt:'',feSentCurrent:'ENVIADO'},disabled:false,value:'CONFIRMADO',isConnected:true,closest(){return this;}};
+ await ui.saveSentQuoteStatus({target:control});
+ assert.match(ui.renderSent(),/value="CONFIRMADO" selected/);
+ assert.equal(row.commercial_status,'ENVIADO');
+ assert.deepEqual(callList[0],['set_sent_quote_panel_status',{p_source:'followup',p_key:'15526-v1',p_expected_at:null,p_next:'CONFIRMADO'}]);
+ control.value='CANCELADO';
+ await ui.saveSentQuoteStatus({target:control});
+ assert.equal(callList[1][1].p_expected_at,version);
+ assert.equal(control.value,'CONFIRMADO');
+ assert.match(note.textContent,/Recarga/);
+});
