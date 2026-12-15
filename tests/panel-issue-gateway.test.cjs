@@ -35,7 +35,7 @@ globalThis.fetch=async (url,options)=>{
   return new Response(null,{status:303,headers:{location:'https://script.googleusercontent.com/mock'}});
  }
  a.equal(options.method,'GET');a.equal(url,'https://script.googleusercontent.com/mock');
- const timestamp=String(Math.floor(Date.now()/1000)),payload=JSON.stringify({request_id:wireKind.request_id,ok:true,data:{state:'PDF_READY',file_id:'FixtureDoNotUse00000000001',delivery:'accepted'}});
+ const timestamp=String(Math.floor(Date.now()/1000)),payload=JSON.stringify({request_id:wireKind.request_id,ok:true,data:{state:'PDF_READY',fileId:'FixtureDoNotUse00000000001',delivery:'accepted'}});
  return new Response(JSON.stringify({timestamp,payload,signature:signedResponse?await mac(key,'response:'+timestamp+'.'+payload):'0'.repeat(64)}));
 };
 const fn=stripTypeScriptTypes(source.replace(/^import .+$/m,'').replaceAll('export ',''));
@@ -55,7 +55,7 @@ const review={operation:'commercial_issue_review',request_id:req,form};
  await a.rejects(()=>api.handlePanelIssue(db,foreign,confirm,false),/propia/);
  await a.rejects(()=>api.handlePanelIssue(db,staff,{...confirm,reviewed_total_cents:1},false),/cambiado/);
  await a.rejects(()=>api.handlePanelIssue(db,staff,{...confirm,authorize_internal_copy:false},false),/copia interna/);
- a.equal(outs,0);const issued=await api.handlePanelIssue(db,staff,confirm,false);a.equal(issued.delivery,'accepted');a.equal(outs,1);
+ a.equal(outs,0);const issued=await api.handlePanelIssue(db,staff,confirm,false);a.equal(issued.delivery,'accepted');a.equal(issued.pdf_url,'https://drive.google.com/file/d/FixtureDoNotUse00000000001/view');a.equal(outs,1);
  await a.rejects(()=>api.handlePanelIssue(db,staff,confirm,false),/ya ha iniciado/);a.equal(outs,1);
  a.equal((await api.handlePanelIssue(db,staff,{operation:'commercial_issue_status',request_id:req},false)).state,'ready');a.equal(outs,1);
  row.state='prepared';const rec2=await api.handlePanelIssue(db,staff,review,false);pending=true;const uncertain=await api.handlePanelIssue(db,staff,{...confirm,confirmation_ticket:rec2.confirmation_ticket},false);
