@@ -8,6 +8,17 @@ const exactFormKeys=['client_name','event_date','event_description','request_not
 const nowSeconds=()=>Math.floor(Date.now()/1000);
 const routeV1='fe-panel-issue-v1';
 
+function validateIssueWire(choice:any){
+ const payload=JSON.stringify({...choice,operation:'commercial_issue_confirmed',request_id:'00000000-0000-4000-8000-000000000001'});
+ const size=out.encode(JSON.stringify({kind:'fe_app_bridge',timestamp:'0000000000',payload,signature:'0'.repeat(64)})).length;
+ if(size>8192)throw new Problem(422,'Acorta la descripción: los datos no caben en la solicitud de emisión');
+ return choice;
+}
+function makeIssueChoice(staffId:string,draftId:string,reviewHash:string,total:number,snapshot:any){
+ return validateIssueWire({test_mode:false,staff_id:staffId,draft_id:draftId,review_hash:reviewHash,approved_total_cents:total,
+  snapshot,confirm_action:'issue',internal_delivery_allowed:true});
+}
+
 export function normalizePanelForm(f:any){
  if(!f||Array.isArray(f)||typeof f!=='object'||Object.keys(f).sort().join(',')!==exactFormKeys.join(',')||
     !field(f.client_name,2,160)||!field(f.venue,2,200)||!field(f.event_description,1,5000)||
@@ -98,6 +109,7 @@ export async function handlePanelIssue(db:any,staffId:string,body:any,testMode:u
   const form=normalizePanelForm(body.form);
   const draft=await command(db,staffId,key,'prepare',{form});
   if(!draft||!['prepared','reviewed'].includes(draft.state)||!uuid(draft.draft_id))throw new Problem(409,'La solicitud ya está en emisión o revisión');
+  makeIssueChoice(staffId,draft.draft_id,'0'.repeat(64),999999999,draft.snapshot);
   const review=await scriptRead('commercial_issue_review',{test_mode:false,staff_id:staffId,draft_id:draft.draft_id,snapshot:draft.snapshot});
   if(!price(review?.approved_total_cents)||!digest(review?.review_hash))throw new Problem(409,'No se obtuvo una valoración comercial verificada');
   const ex=nowSeconds()+300;
@@ -118,14 +130,12 @@ export async function handlePanelIssue(db:any,staffId:string,body:any,testMode:u
  if(body.authorize!==true||body.authorize_internal_copy!==true)throw new Problem(422,'Confirma la generación y la copia interna');
  if(!await ticketMatches(staffId,key,body.reviewed_total_cents,body.confirmation_ticket,current))
   throw new Problem(409,'La revisión ha cambiado o ha caducado');
+ const choice=makeIssueChoice(staffId,current.draft_id,current.review_hash,current.reviewed_total_cents,current.snapshot);
  const claim=await command(db,staffId,key,'claim',{review_hash:current.review_hash,approved_total_cents:body.reviewed_total_cents});
  if(!claim)throw new Problem(409,'La solicitud ya ha iniciado la emisión; consulta su estado');
  let receipt;
  try{
-  receipt=safeReceipt(await signedPanelIssueOnce('commercial_issue_confirmed',{
-   test_mode:false,staff_id:staffId,draft_id:claim.draft_id,review_hash:claim.review_hash,approved_total_cents:claim.reviewed_total_cents,
-   snapshot:claim.snapshot,confirm_action:'issue',internal_delivery_allowed:true
-  }),key);
+  receipt=safeReceipt(await signedPanelIssueOnce('commercial_issue_confirmed',choice),key);
  }catch{receipt={request_id:key,state:'review',delivery:'uncertain'};}
  await command(db,staffId,key,'finish',{state:receipt.state,receipt});
  return receipt;
