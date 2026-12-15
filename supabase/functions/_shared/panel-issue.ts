@@ -58,7 +58,9 @@ async function ticketMatches(staffId:string,key:string,cents:number,value:any,ro
 
 function safeReceipt(data:any,key:string){
  const stage=String(data?.state||'').toUpperCase();
- const candidate=data?.file_id;
+ if(data?.file_id!=null&&data?.fileId!=null&&data.file_id!==data.fileId)
+  return {request_id:key,state:'review',delivery:'uncertain'};
+ const candidate=data?.file_id??data?.fileId;
  const file=typeof candidate==='string'&&/^[A-Za-z0-9_-]{20,100}$/.test(candidate)?candidate:null;
  const stated=data?.delivery;
  const accepted=!!file&&['accepted','delivered'].includes(stated);
