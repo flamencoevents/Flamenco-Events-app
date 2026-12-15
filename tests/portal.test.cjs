@@ -5,15 +5,12 @@ const source=fs.readFileSync('portal.html','utf8').match(/<script>\s*([\s\S]*?)<
 for(const role of ['admin','sales','client'])test('Portal routes '+role+' correctly',async()=>{
  const nodes=new Map();const node=id=>{if(!nodes.has(id))nodes.set(id,{innerHTML:'',textContent:'',hidden:false,addEventListener(){}});return nodes.get(id)};
  const destinations=[];
- const context=vm.createContext({document:{getElementById:node},location:{replace:x=>destinations.push(x)},setTimeout,console,Intl,Date,window:{},alert(){}});
+ const context=vm.createContext({document:{getElementById:node},location:{replace:x=>destinations.push(x)},setTimeout,console,Intl,Date,window:{addEventListener(){},FEManagementMap:{draw(host,role){host.innerHTML='map:'+role}}},alert(){}});
  vm.runInContext(source,context);
  context.mockDb={auth:{getUser:async()=>({data:{user:{id:'test-user',email:'test@example.invalid'}}})},from:table=>{const q={select:()=>q,eq:()=>q,order:()=>q,limit:()=>q,maybeSingle:async()=>({data:{role}}),then:resolve=>Promise.resolve({data:[]}).then(resolve)};return q}};
  vm.runInContext('db=mockDb',context);await vm.runInContext('refresh()',context);
- assert.deepEqual(destinations,role==='sales'?['./staff.html']:[]);
- if(role==='admin'){
-  assert.match(node('app').innerHTML,/Departamentos de gestión/);
-  assert.match(node('app').innerHTML,/\.\/admin\.html/);
- }
+ assert.deepEqual(destinations,[]);
+ if(role!=='client')assert.equal(node('app').innerHTML,'map:'+role);
  if(role==='client')assert.match(node('app').innerHTML,/Aún no tienes eventos asignados/);
 });
 test('All embedded scripts parse and public assets have no private keys',()=>{

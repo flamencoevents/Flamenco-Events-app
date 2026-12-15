@@ -19,6 +19,7 @@ const subpages={
  'staff.html':[['staff.html','Panel Comercial']],
  'rrhh.html':[['rrhh.html','Artistas y RR. HH.']]
 };
+const mapKeys={'admin.html':'administracion','marketing.html':'marketing','staff.html':'comercial','rrhh.html':'rrhh'};
 const names={'admin.html':'Administración','marketing.html':'Marketing','staff.html':'Comercial','rrhh.html':'RR. HH.'};
 const mktPages=['marketing.html','marketing-venues.html','marketing-planners.html','marketing-task.html'];
 const section=mktPages.includes(pathname)?'marketing.html':adminPages.includes(pathname)?pathname:'staff.html';
@@ -30,12 +31,12 @@ function link(href,label,active){
 function build(role){
  nav.replaceChildren();nav.hidden=false;nav.classList.add('fe-nav-ready');nav.setAttribute('aria-label','Navegación principal y secciones');
  const line=document.createElement('div');line.className='fe-nav-top';
- const brand=document.createElement('span');brand.className='fe-dept-label';brand.textContent='Gestión · Flamenco Events';line.append(brand);
+ const brand=link('portal.html#gestion','Volver a Gestión',false);brand.className='fe-dept-label';line.append(brand);
  const menu=document.createElement('button');menu.type='button';menu.className='fe-nav-toggle';menu.textContent='Menú';menu.setAttribute('aria-expanded','false');menu.setAttribute('aria-controls','fe-nav-content');line.append(menu);nav.append(line);
  const content=document.createElement('div');content.id='fe-nav-content';content.className='fe-nav-content';
  const main=document.createElement('div');main.className='fe-nav-main';main.setAttribute('aria-label','Departamentos');
  const pages=role==='admin'?adminPages:salesPages;
- for(const file of pages)main.append(link(file,names[file],section===file));
+ for(const file of pages)main.append(link('portal.html#gestion/'+mapKeys[file],names[file],section===file));
  content.append(main);
  const options=section==='staff.html'?subpages['staff.html']:section==='marketing.html'?subpages['marketing.html']:section==='rrhh.html'?subpages['rrhh.html']:[];
  const filtered=options;
