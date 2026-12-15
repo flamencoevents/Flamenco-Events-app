@@ -811,6 +811,16 @@ function manualCanvaHistory(row){
  }catch{return null;}
 }
 const canonicalQuoteNumber=n=>/^\d+$/.test(n)?n.replace(/^0+(?=\d)/,''):n;
+function quoteChronology(number){
+ const raw=String(number),classic=raw.match(/^(\d{3,7})(\d{2})$/),prefixed=raw.match(/^X(\d{2})-P(\d{6})$/);
+ if(classic)return [Number(classic[2]),Number(classic[1])];
+ if(prefixed)return [Number(prefixed[1]),Number(prefixed[2])];
+ return [-1,-1];
+}
+function compareQuoteChronology(a,b){
+ const [ay,an]=quoteChronology(a.number),[by,bn]=quoteChronology(b.number);
+ return by-ay||bn-an||b.number.localeCompare(a.number,'es',{numeric:true});
+}
 const COMMERCIAL_QUOTE_LABELS=Object.freeze({
  ENVIADO:'Enviado',CONFIRMADO:'Confirmado',CANCELADO:'Cancelado',CERRADO:'Contrato solicitado',PENDIENTE_ENVIO:'Pendiente de envío'
 });
@@ -840,16 +850,16 @@ function renderSent(){
   if(x.is_test||!n||!Object.hasOwn(COMMERCIAL_QUOTE_LABELS,x.commercial_status)||!Number.isInteger(x.revision)||x.source_key!==n+'-v'+x.revision)continue;
   const key=canonicalQuoteNumber(n),prev=latest.get(key);if(!prev||x.revision>prev.revision)latest.set(key,{...x,number:n});
  }
- const rows=[...latest.values()].map(x=>compactQuoteRow(x.number,x.pdf_url,x.commercial_status));
+ const rows=[...latest.values()];
  const included=new Set(latest.keys()),canvaIds=new Set();
- const historical=manualCanvaRows.map(manualCanvaHistory).filter(Boolean).sort((a,b)=>Number(b.number)-Number(a.number));
+ const historical=manualCanvaRows.map(manualCanvaHistory).filter(Boolean).sort(compareQuoteChronology);
  for(const item of historical){
   const n=canonicalQuoteNumber(item.number);if(included.has(n)||canvaIds.has(item.canvaId))continue;
   included.add(n);canvaIds.add(item.canvaId);
   // No guessed Canva URL; this record is proof of manual follow-up, not a document permission.
-  rows.push(compactQuoteRow(item.number,'','ENVIADO'));
+  rows.push({number:item.number,pdf_url:'',commercial_status:'ENVIADO'});
  }
- const markup=rows.join('');
+ const markup=rows.sort(compareQuoteChronology).map(x=>compactQuoteRow(x.number,x.pdf_url,x.commercial_status)).join('');
  return '<h2>Presupuestos enviados</h2>'+(markup?
   '<p id="fe-compact-status-note" class="fe-muted">Estados de solo lectura por ahora.</p><ul class="fe-compact-quote-list">'+markup+'</ul>':
   '<p>No constan presupuestos sincronizados en el seguimiento comercial.</p>')+renderInternalPilotPdfs(requests);
