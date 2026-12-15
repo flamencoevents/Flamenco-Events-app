@@ -98,3 +98,48 @@ test('Source detail rejects mismatched identity, hash, non-test data, missing se
  for(const mutate of [p=>p.version=2,p=>p.source_sha256='invalid',p=>p.is_forecast=false,p=>p.is_test=false,p=>p.services=[],p=>p.forecast.lines[0].coste='200',p=>p.tax_details=null]){const p=detailPayload();mutate(p);const e=env({actorRole:'admin',scriptPayload:p});assert.notEqual((await e.request('quote-bridge',detailChoice())).status,200);assert.equal(e.writes.length,0);}
  const e=env();assert.equal((await e.request('quote-bridge',{...detailChoice(),source_key:'OTHER'})).status,422);assert.equal(e.network.length,0);
 });
+test('Commercial PDF checks staff, deployment, signed revision and a single transport attempt',async()=>{
+ const body={operation:'commercial_pdf',source_sheet:'FE_Cola',quote_number:'X26-P900001',version:2,source_key:'X26-P900001-v2'};
+ const config={pdfDeploymentId:'fixture_deployment_for_tests',scriptPayload:{source_key:body.source_key,state:'ready',file_id:'fixture_pdf'}};
+ for(const role of ['admin','sales']){
+  const e=env({...config,actorRole:role}),r=await e.request('quote-bridge',body);
+  assert.equal(r.status,200);assert.deepEqual(await r.json(),config.scriptPayload);
+ }
+ for(const [opts,auth,expected,calls] of [[{},true,503,0],[{...config,actorRole:'client'},true,403,0],[config,false,401,0],[{...config,persistentFailure:true},true,502,1],[{...config,scriptPayload:{...config.scriptPayload,source_key:'different'}},true,502,1]]){
+  const e=env(opts);assert.equal((await e.request('quote-bridge',body,{auth})).status,expected);assert.equal(e.network.length,calls);
+ }
+});
+test('direct PDF indexes the signed issued version on demand with no acceptance or duplicate row',async()=>{
+ const key='X26-P900001-v1',id='fixture_file';
+ const issued={staff_menu:{artists:3,technicians:1},total_payable_eur:321,deposit_payable_eur:0,billing_mode:'individual_full_invoice',service:'Prueba',description:'Prueba',conditions:'Prueba',tax_details:{base_eur:300,invoiced_base_eur:300,vat_eur:21,withholding_eur:0,rounding_eur:0,payment_method:'efectivo100'}};
+ const row={quote_number:'X26-P900001',source_key:key,revision:1,is_test:true,commercial_status:'ENVIADO',sent_at:'2031-04-01T12:00:00Z',expires_at:'2031-04-16T12:00:00Z',client_label:'PRUEBA',venue:'Prueba',event_date:'2031-06-01',pdf_url:'https://drive.google.com/file/d/'+id+'/view',reminder_status:'NO_PROGRAMADO',issued_terms:issued};
+ const e=env({actorRole:'sales',pdfDeploymentId:'fixture_deployment_for_tests',scriptPayload:{state:'ready',source_key:key,file_id:id,followup:row}});
+ const body={operation:'commercial_pdf',source_sheet:'FE_Cola',quote_number:row.quote_number,version:1,source_key:key};
+ for(let i=0;i<2;i++)assert.equal((await e.request('quote-bridge',body)).status,200);
+ assert.equal(e.tables.fe_quote_followups.length,1);assert.equal(e.tables.fe_quote_followups[0].issued_terms.total_payable_eur,321);assert.equal(e.tables.fe_quote_followups[0].issued_terms.staff_menu.artists,3);
+ assert.equal(e.tables.fe_quote_followups[0].reminder_status,'NO_PROGRAMADO');
+ assert.equal(e.tables.accepted_quote_terms.length,0);
+});
+test('direct intake signs saved request data, separates price review from registration and checks roles',async()=>{
+ const documentId='00000000-0000-4000-8000-000000000021',ticket='00000000-0000-4000-8000-000000000022';
+ const row={id:documentId,kind:'presupuesto',direct_pdf:true,client_name:'PRUEBA ficticia',venue:'Recinto ficticio',event_date:'2031-04-25',event_description:'Formación ficticia',request_notes:'Sin extras'};
+ const operations=[];
+ const e=env({pdfDeploymentId:'fixture_deployment_for_tests',scriptResponses:req=>{
+  operations.push(req.operation);
+  assert.match(req.text,/Formación ficticia/);
+  assert.doesNotMatch(req.text,/texto inyectado/);
+  assert.match(req.input_hash,/^[a-f0-9]{64}$/);
+  if(req.operation==='commercial_preview')return {state:'preview',ticket,client:row.client_name,venue:row.venue,date:row.event_date,service:'Formación',description:'Ficticia',total:321,terms:'Prueba'};
+  assert.equal(req.ticket,ticket);return {state:'registered',source_key:'X26-P900001-v1',quote_number:'X26-P900001',version:1};
+ }});
+ e.tables.commercial_document_requests=[row];
+ const preview={operation:'commercial_preview',document_id:documentId,text:'texto inyectado'};
+ assert.equal((await e.request('quote-bridge',preview)).status,200);assert.deepEqual(operations,['commercial_preview']);
+ assert.equal((await e.request('quote-bridge',{operation:'commercial_create',document_id:documentId})).status,422);
+ assert.equal((await e.request('quote-bridge',{operation:'commercial_create',document_id:documentId,ticket})).status,200);
+ row.direct_pdf=false;assert.equal((await e.request('quote-bridge',preview)).status,409);
+ assert.equal(e.tables.accepted_quote_terms.length,0);
+ for(const [role,auth,status] of [['client',true,403],['sales',false,401]]){
+  const denied=env({actorRole:role});assert.equal((await denied.request('quote-bridge',preview,{auth})).status,status);assert.equal(denied.network.length,0);
+ }
+});

@@ -18,8 +18,8 @@ function env(options={}){
   };
   const q={select:()=>q,eq:(k,v)=>{predicates.push([k,v]);return q;},insert:v=>{operation='insert';value=v;return q;},update:v=>{operation='update';value=v;return q;},single:async()=>{const r=execute();return{data:r.data[0]||null,error:r.error||(!r.data.length?{code:'PGRST116'}:null)};},maybeSingle:async()=>{const r=execute();return{data:r.data[0]||null,error:r.error};},then:(yes,no)=>Promise.resolve(execute()).then(yes,no)};return q;
  }};
- const ctx=vm.createContext({createClient:()=>db,Deno:{env:{get:k=>({FE_APP_BRIDGE_SECRET:secret,SUPABASE_URL:'https://example.invalid',SUPABASE_SERVICE_ROLE_KEY:'mock-only-key'})[k]},serve:f=>handler=f},Response,Request,Headers,TextEncoder,TextDecoder,Uint8Array,AbortSignal,URL,atob,btoa,crypto:crypto.webcrypto,Date,fetch:async(url,init)=>{
-  network.push({url,init});if(url.includes('/ingest-accepted-quote'))return handlers['ingest-accepted-quote'](new Request(url,init));
+ const ctx=vm.createContext({createClient:()=>db,Deno:{env:{get:k=>({FE_COMMERCIAL_PDF_DEPLOYMENT_ID:options.pdfDeploymentId,FE_APP_BRIDGE_SECRET:secret,SUPABASE_URL:'https://example.invalid',SUPABASE_SERVICE_ROLE_KEY:'mock-only-key'})[k]},serve:f=>handler=f},Response,Request,Headers,TextEncoder,TextDecoder,Uint8Array,AbortSignal,URL,atob,btoa,crypto:crypto.webcrypto,Date,fetch:async(url,init)=>{
+  network.push({url,init});if(url.endsWith('/ingest-quote-followup'))return handlers['ingest-quote-followup'](new Request(url,init));if(url.includes('/ingest-accepted-quote'))return handlers['ingest-accepted-quote'](new Request(url,init));
   scriptAttempts++;if(options.transientFailure&&scriptAttempts===1)throw Error('Simulated connection interruption');if(options.persistentFailure)throw Error('Simulated network outage');if(options.transientStatus&&scriptAttempts===1)return new Response(null,{status:options.transientStatus});
   if(options.evilRedirect)return new Response(null,{status:302,headers:{location:'https://evil.invalid/stolen'}});
   const wire=JSON.parse(init.body),request=JSON.parse(wire.payload);
@@ -32,6 +32,7 @@ function env(options={}){
  vm.runInContext(compile('supabase/functions/_shared/bridge.ts'),ctx);
  vm.runInContext(compile('supabase/functions/_shared/source-catalog.ts'),ctx);
  for(const name of ['ingest-accepted-quote','quote-bridge','public-enquiry','import-event-document']){vm.runInContext(compile('supabase/functions/'+name+'/index.ts'),ctx);handlers[name]=handler;}
+ vm.runInContext('(()=>{'+compile('supabase/functions/ingest-quote-followup/index.ts')+'})();',ctx);handlers['ingest-quote-followup']=handler;
  const request=async(name,data,opts={})=>{
   const raw=JSON.stringify(data),headers={'Content-Type':'application/json',...(opts.auth===false?{}:{authorization:'Bearer mock-token'}),...opts.headers};
   if(name==='ingest-accepted-quote'){const timestamp=String(opts.timestamp??Math.floor(Date.now()/1000));headers['x-fe-timestamp']=timestamp;headers['x-fe-signature']=opts.tamper?'0'.repeat(64):crypto.createHmac('sha256',secret).update(timestamp+'.'+raw).digest('hex');}

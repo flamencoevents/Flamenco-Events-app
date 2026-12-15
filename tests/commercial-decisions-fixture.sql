@@ -1,0 +1,10 @@
+create role anon; create role authenticated; create schema auth; create schema app_private;
+ create table auth.users(id uuid primary key);
+ insert into auth.users values ('00000000-0000-0000-0000-000000000001');
+ create function auth.uid() returns uuid language sql as $$ select '00000000-0000-0000-0000-000000000001'::uuid $$;
+ create function app_private.is_staff() returns boolean language sql as $$ select current_setting('test.profile',true) in ('admin','sales') $$;
+ create table fe_quote_followups(source_key text primary key,quote_number text,revision integer,brand text,event_date date,venue text,pdf_url text,commercial_status text);
+ insert into fe_quote_followups values ('TEST-v1','TEST',1,'FLAMENCO_EVENTS','2031-04-03','Lugar ficticio',null,'ENVIADO');
+ create table accepted_quote_terms(id uuid,quote_number text,version int,total_payable_eur numeric,deposit_payable_eur numeric,billing_mode text,tax_details jsonb);
+ insert into accepted_quote_terms values (null,'TEST',2,700,0,'test',null);
+ grant usage on schema app_private to authenticated;
