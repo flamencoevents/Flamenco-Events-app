@@ -163,3 +163,4 @@
 :root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) .fe-quote-head>a{color:#edc796}
 :root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) .fe-quote-progress li:not([aria-current=step]){border-color:#786854;color:#f6efe5}
 :root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) .fe-quote-head>a:focus-visible{outline:2px solid #edc796;outline-offset:3px}
+:root:has(#workspace:not(.hidden):not([hidden]) > #fe-commercial-main-nav[hidden]) #fe-commercial-dashboard>.fe-card{color:#28211c}
