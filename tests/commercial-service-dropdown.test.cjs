@@ -26,7 +26,7 @@ test('quote shows three service/option slots, 14 labels, and separate logistics 
  assert.equal((html.match(/name="transport"/g)||[]).length,1);
  assert.equal((html.match(/name="commission"/g)||[]).length,1);
  assert.doesNotMatch(html,/Número de presupuesto anterior/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-kilometraje/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-rutas-auto/);
  assert.doesNotMatch(html,/car_rate_|car_fuel_|name="quote_fuel"|Geoportal/);
  assert.match(html,/0,16 €\/km/);
 });

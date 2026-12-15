@@ -25,7 +25,7 @@ const link=document.createElement('a');link.href=signed.data.signedUrl;link.targ
 finally{button.disabled=false}
 });
 host.addEventListener('change',e=>{if(e.target.id==='fe-year-closed'){yearClosed=Number(e.target.value);render();return;} syncQuoteWizard(e.target.form);if(e.target.form?.hasAttribute('data-quote-wizard')){e.target.form.dataset.dirty='1';keepQuoteDraft(e.target.form,{touch:true});}});
-host.addEventListener('input',e=>{const f=e.target.form;if(f?.hasAttribute('data-quote-wizard')){f.dataset.dirty='1';syncQuoteWizard(f);keepQuoteDraft(f,{touch:true});}});
+host.addEventListener('input',e=>{const f=e.target.form;if(f?.hasAttribute('data-quote-wizard')){f.dataset.dirty='1';const edited=e.target.name?.match(/^car_km_(\d)$/);if(edited)markQuoteCarManual(f,Number(edited[1]));syncQuoteWizard(f);keepQuoteDraft(f,{touch:true});}});
 host.addEventListener('click',handleQuoteWizardClick);
 host.addEventListener('submit',prepareReviewRequest);
 host.addEventListener('submit',onSubmit);
@@ -373,9 +373,9 @@ function airportInput(name,label){
 function quoteVehicle(i){
  return '<fieldset class="fe-quote-detail-group" data-quote-car="'+i+'" hidden disabled><legend>Vehículo '+(i+1)+'</legend><div class="fe-fields">'
  +'<label>¿Desde dónde sale?<input name="car_origin_'+i+'" maxlength="90" placeholder="Municipio de origen" required></label>'
- +'<label>Kilómetros de ida<input name="car_km_'+i+'" inputmode="decimal" maxlength="7" placeholder="Por consultar"></label>'
+ +'<label>Kilómetros de ida<input name="car_km_'+i+'" inputmode="decimal" maxlength="7" placeholder="Se calcula por carretera" aria-describedby="fe-car-route-status-'+i+'"></label>'
  +'<a data-car-route="'+i+'" target="_blank" rel="noopener noreferrer" hidden>Consultar distancia en Google Maps</a>'
- +'<p class="fe-muted" data-car-cost="'+i+'" aria-live="polite"></p></div></fieldset>';
+ +'<p class="fe-muted" id="fe-car-route-status-'+i+'" data-car-route-status aria-live="polite"></p><p class="fe-muted" data-car-cost="'+i+'" aria-live="polite"></p></div></fieldset>';
 }
 function quoteFields(html){return '<div class="fe-fields">'+html+'</div>';}
 function renderQuoteWizard(){
@@ -389,7 +389,7 @@ function renderQuoteWizard(){
  +quoteStep(0,quoteFields('<label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Fecha del evento<input type="date" name="event_date" required></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Localidad o recinto"></label>'))
  +quoteStep(1,quoteFields('<label>¿Cuántos servicios quiere el cliente?<select name="wizard_services">'+WIZARD_COUNTS+'</select></label><label data-wiz-option-count>¿Cuántas opciones incluimos en el mismo presupuesto?<select name="wizard_options">'+WIZARD_COUNTS+'</select></label><label>Personal técnico adicional (si aplica)<input name="wizard_tech" type="number" min="0" max="30" placeholder="Por confirmar"></label>')+'<p class="fe-muted" data-fe-quote-mode-note aria-live="polite"></p>'+product+staff)
  +quoteStep(2,quoteFields('<label>Transporte<select name="transport"><option value="">Selecciona una modalidad</option><option value="Coche">Vehículo/s</option><option value="Avión">Avión</option><option value="Mixto">Avión y vehículo</option><option value="Por determinar">Por determinar</option></select></label>')
- +'<fieldset data-wiz-cars class="fe-quote-detail-group" hidden disabled><legend>En vehículo</legend>'+quoteFields('<label>¿Cuántos coches viajan?<select name="car_count">'+Array.from({length:10},(_,i)=>'<option>'+(i+1)+'</option>').join('')+'</select></label><label>Peajes totales (€)<input name="quote_tolls" inputmode="decimal" maxlength="10" placeholder="Sin indicar"></label>')+'<p class="fe-muted">Por cada coche: kilómetros de ida × 2 (ida y vuelta) × 0,16 €/km.</p>'+Array.from({length:10},(_,i)=>quoteVehicle(i)).join('')+'</fieldset>'
+ +'<fieldset data-wiz-cars class="fe-quote-detail-group" hidden disabled><legend>En vehículo</legend>'+quoteFields('<label>¿Cuántos coches viajan?<select name="car_count">'+Array.from({length:10},(_,i)=>'<option>'+(i+1)+'</option>').join('')+'</select></label><label>Peajes totales (€)<input name="quote_tolls" inputmode="decimal" maxlength="10" placeholder="Sin indicar"></label>')+'<p class="fe-muted">Con el origen y el lugar del evento, buscamos la ruta de ida por carretera. Puedes corregir los kilómetros si hace falta. Importe por coche: ida y vuelta × 0,16 €/km.</p>'+Array.from({length:10},(_,i)=>quoteVehicle(i)).join('')+'</fieldset>'
  +'<fieldset data-wiz-flight class="fe-quote-detail-group" hidden disabled><legend>En avión · ida y vuelta</legend>'+quoteFields(airportInput('flight_from','Aeropuerto de origen')+airportInput('flight_to','Aeropuerto de destino')+'<label>Fecha de ida<input type="date" name="flight_out" required></label><label>Fecha de vuelta<input type="date" name="flight_back" required></label><label>Personas que vuelan<input type="number" min="1" max="40" name="flight_pax" required placeholder="Confirmar viajeros"></label><label>2.ª tarifa más económica, total ida y vuelta (€)<input name="flight_quote" inputmode="decimal" maxlength="10" placeholder="Pendiente de consulta"></label><button type="button" class="fe-alt" data-flight-copy>Copiar consulta para el agente</button><a href="https://www.google.com/travel/flights" target="_blank" rel="noopener noreferrer">Abrir Google Vuelos</a>')+'<p class="fe-muted">Indica fechas que cubran el evento. Al comparar, usa el mismo número de viajeros y el mismo equipaje. La tarifa no se rellena automáticamente.</p></fieldset>')
  +quoteStep(3,quoteFields('<label>¿Cuántos artistas necesitan alojamiento?<input type="number" min="0" max="40" name="lodging_artists" placeholder="0 si no hace falta"></label>')+'<fieldset data-wiz-hotel class="fe-quote-detail-group" hidden disabled><legend>Datos del alojamiento</legend>'+quoteFields('<label>Noches de hotel<input type="number" min="0" max="99" name="quote_nights" placeholder="Por confirmar"></label><label>Importe de alojamiento (€)<input inputmode="decimal" name="quote_hotel" maxlength="10" placeholder="Pendiente de calcular"></label>')+'</fieldset>'+renderQuoteDetails(['Dietas']))
  +quoteStep(4,quoteFields(extras+optionPrices))
@@ -552,6 +552,53 @@ async function loadQuoteRates(){
   if(form){syncQuoteWizard(form);if(Number(form.dataset.step)===QUOTE_LAST_STEP)quoteWizardStep(form,QUOTE_LAST_STEP,{focus:false,save:false});}
  }
 }
+const quoteCarLookups=new WeakMap();
+function quoteCarState(form,index){
+ let states=quoteCarLookups.get(form);if(!states){states=new Map();quoteCarLookups.set(form,states);}
+ if(!states.has(index))states.set(index,{key:null,ticket:0,timer:null,status:'idle',manual:false});
+ return states.get(index);
+}
+function cancelQuoteCar(state){if(state.timer!==null)root.clearTimeout(state.timer);state.timer=null;state.ticket++;}
+function markQuoteCarManual(form,index){
+ const state=quoteCarState(form,index);
+ cancelQuoteCar(state);state.manual=!!form.elements['car_km_'+index].value.trim();state.status='idle';
+}
+function syncQuoteCarRoute(form,index,group,origin,destination){
+ const state=quoteCarState(form,index),field=form.elements['car_km_'+index],note=group.querySelector('[data-car-route-status]');
+ const key=origin&&destination?JSON.stringify([origin,destination]):'';
+ if(state.key!==key){
+  cancelQuoteCar(state);
+  if(state.key)field.value='';
+  state.manual=!!field.value.trim();state.key=key;state.status='idle';
+ }
+ const say=message=>{if(note.textContent!==message)note.textContent=message;};
+ if(state.manual){say('Kilómetros introducidos manualmente.');return;}
+ if(!key){say('Indica el origen y el lugar del evento para calcular la ruta.');return;}
+ if(state.status==='auto'){say('Distancia calculada por carretera. Puedes corregirla.');return;}
+ if(state.status==='failed'){say('No se pudo calcular la ruta. Revisa las direcciones o indica los kilómetros de ida manualmente.');return;}
+ if(state.status==='loading'){say('Calculando la ruta por carretera…');return;}
+ if(Number(form.dataset.step)!==2||!quoteDraftOwner||!database?.functions?.invoke){say('Puedes indicar la distancia manualmente.');return;}
+ if(state.timer!==null)return;
+ say('Buscando la ruta por carretera…');
+ const ticket=++state.ticket,owner=quoteDraftOwner;
+ const isCurrent=()=>state.ticket===ticket&&form.isConnected&&!group.disabled&&owner===quoteDraftOwner&&
+  origin===form.elements['car_origin_'+index].value.trim()&&destination===form.elements.venue.value.trim();
+ state.timer=root.setTimeout(async()=>{
+  state.timer=null;if(!isCurrent()||Number(form.dataset.step)!==2)return;
+  state.status='loading';say('Calculando la ruta por carretera…');
+  try{
+   const result=await database.functions.invoke('quote-bridge',{body:{operation:'commercial_driving_km',origin,destination}});
+   if(!isCurrent())return;
+   const km=result?.data?.km;
+   if(result?.error||typeof km!=='number'||!Number.isFinite(km)||km<0||km>9999||Math.abs(km*100-Math.round(km*100))>1e-8)throw Error();
+   field.value=String(km);state.status='auto';form.dataset.dirty='1';
+   syncQuoteWizard(form);keepQuoteDraft(form,{touch:true});
+   if(Number(form.dataset.step)===QUOTE_LAST_STEP)refreshQuoteSummary(form);
+  }catch{
+   if(!isCurrent())return;state.status='failed';syncQuoteWizard(form);
+  }
+ },700);
+}
 function syncQuoteWizard(form){
  if(!form?.hasAttribute('data-quote-wizard'))return;
  const qty=Number(form.elements.wizard_services.value),altCount=Number(form.elements.wizard_options.value);
@@ -591,8 +638,10 @@ function syncQuoteWizard(form){
  show('[data-wiz-cars]',hasCar);show('[data-wiz-flight]',hasAir);
  const n=Number(form.elements.car_count.value),venue=form.elements.venue.value.trim();
  form.querySelectorAll('[data-quote-car]').forEach((group,i)=>{
-  const on=hasCar&&i<n;group.hidden=!on;group.disabled=!on;if(!on)return;
+  const on=hasCar&&i<n;group.hidden=!on;group.disabled=!on;
+  if(!on){const state=quoteCarLookups.get(form)?.get(i);if(state&&(state.timer!==null||state.status==='loading')){cancelQuoteCar(state);state.status='idle';}return;}
   const get=key=>form.elements[key+'_'+i].value.trim(),origin=get('car_origin');
+  syncQuoteCarRoute(form,i,group,origin,venue);
   const link=group.querySelector('[data-car-route]');link.hidden=!origin||!venue;
   if(!link.hidden)link.href='https://www.google.com/maps/dir/?'+new URLSearchParams({api:'1',origin,destination:venue,travelmode:'driving'});
   const cost=group.querySelector('[data-car-cost]');
@@ -649,14 +698,15 @@ function quoteWizardStep(form,i,{focus=true,save=true,route=true}={}){
  form.querySelectorAll('[data-quote-step]').forEach(s=>s.hidden=Number(s.dataset.quoteStep)!==i);
  form.closest('#fe-commercial-dashboard')?.querySelectorAll('[data-step-marker]').forEach(s=>{for(const node of [s,s.querySelector('a')].filter(Boolean)){if(Number(s.dataset.stepMarker)===i)node.setAttribute('aria-current','step');else node.removeAttribute('aria-current');}});
  form.querySelector('[data-wiz-prev]').hidden=i===0;form.querySelector('[data-wiz-next]').hidden=i===QUOTE_LAST_STEP;form.querySelector('button[type=submit]').hidden=i!==QUOTE_LAST_STEP;
- if(i===QUOTE_LAST_STEP){
-  const summary=form.querySelector('[data-wiz-recap]');
-  try{summary.innerHTML=quoteSummary(new FormData(form));}
-  catch(e){summary.textContent=e.message;}
- }
+ if(i===2)syncQuoteWizard(form);
+ if(i===QUOTE_LAST_STEP)refreshQuoteSummary(form);
  if(focus)form.querySelector('[data-quote-step="'+i+'"] h3')?.focus();
  if(save)keepQuoteDraft(form,{touch:true});
  if(save&&route&&root.location.hash.startsWith('#presupuesto')&&root.location.hash!==quoteStepLink(i))try{root.history.replaceState(root.history.state,'',quoteStepLink(i));}catch{}
+}
+function refreshQuoteSummary(form){
+ const summary=form.querySelector('[data-wiz-recap]');
+ try{summary.innerHTML=quoteSummary(new FormData(form));}catch(e){summary.textContent=e.message;}
 }
 function failQuoteStep(form,message){form.querySelector('#fe-action-note').textContent=message;}
 function validateQuoteStep(form,i){
