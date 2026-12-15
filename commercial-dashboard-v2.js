@@ -343,10 +343,10 @@ function requestNotes(d,services){
 }
 function renderSavedRequest(r){
  const legacy=usesLegacyQuote(r),spec=quoteSpecRecord(r);
- const total=spec?.mode==='bundle'?(Number.isSafeInteger(spec.totalCents)?'Total conjunto: '+QUOTE_PRICE.format(spec.totalCents/100):'Total conjunto pendiente de calcular'):'';
+ const totals=renderSavedQuoteAmounts(r,spec);
  return '<article class="fe-card"><h3>'+safe(r.client_name)+'</h3><p>'+safe(r.venue)+' · '+dateHuman(r.event_date)+'</p><span class="fe-badge">'+safe(legacy?r.status:'Pendiente de generación')+'</span><p class="fe-muted">Registrada: '+new Date(r.created_at).toLocaleDateString('es-ES')+'</p>'
   +(legacy?'<div class="fe-details"><a href="'+safe(shareWhatsappUrl(r))+'" target="_blank" rel="noopener noreferrer">Abrir WhatsApp con la solicitud</a><button type="button" class="fe-alt" data-fe-copy="'+safe(r.id)+'">Copiar texto</button></div><p class="fe-muted">Selecciona el grupo y pulsa Enviar. El enlace no confirma la entrega. '+(r.kind==='contrato'?'La solicitud de contrato no genera automáticamente el PDF.':'El bot te pedirá confirmar el presupuesto antes de generar Canva.')+'</p>'
-   :'<ul class="fe-quote-summary">'+String(r.event_description||'').split('\n').filter(Boolean).map(line=>'<li>'+safe(line)+'</li>').join('')+'</ul>'+(total?'<p><strong>'+safe(total)+'</strong></p>':'')+'<p class="fe-muted">Guardado como borrador. Este formato todavía no se envía al sistema anterior.</p>')+'</article>';
+   :'<ul class="fe-quote-summary">'+String(r.event_description||'').split('\n').filter(Boolean).map(line=>'<li>'+safe(line)+'</li>').join('')+'</ul>'+'<div data-fe-receipt-amount="'+safe(r.id||'')+'">'+totals+'</div>'+'<p class="fe-muted">Guardado como borrador. Este formato todavía no se envía al sistema anterior.</p>')+'</article>';
 }
 const QUOTE_STEPS=['Cliente','Servicios','Transporte','Alojamiento y dietas','Datos comerciales','Extras y fiscalidad','Resumen'];
 const QUOTE_LAST_STEP=QUOTE_STEPS.length-1;
@@ -550,6 +550,9 @@ async function loadQuoteRates(){
  if(quoteRates===query&&quoteDraftOwner===owner){
   const form=el('fe-commercial-dashboard')?.querySelector('[data-quote-wizard]');
   if(form){syncQuoteWizard(form);if(Number(form.dataset.step)===QUOTE_LAST_STEP)quoteWizardStep(form,QUOTE_LAST_STEP,{focus:false,save:false});}
+  const host=el('fe-commercial-dashboard');
+  const amounts=host?.querySelector('[data-quote-receipt]')?host.querySelector('[data-fe-receipt-amount]'):null;
+  if(amounts){const row=requests.find(r=>r.id===amounts.dataset.feReceiptAmount);if(row)amounts.innerHTML=renderSavedQuoteAmounts(row,quoteSpecRecord(row));}
  }
 }
 function syncQuoteWizard(form){
@@ -641,6 +644,30 @@ function quoteTaxEstimate(cents,mode,review){
  }
  return null;
 }
+function quoteReviewNumbers(bases,costs,withWedding,billingMode,vatReview){
+ const basesKnown=bases.length>0&&bases.every(v=>Number.isSafeInteger(v)&&v>=0);
+ const beforeCommission=basesKnown?bases.reduce((sum,cents)=>sum+cents,0)+costs.knownCents:null;
+ const weddingCents=!withWedding?0:beforeCommission!==null&&!costs.pending.length?Math.round(beforeCommission/10):null;
+ const subCents=beforeCommission===null||weddingCents===null?null:beforeCommission+weddingCents;
+ const taxes=!costs.pending.length?quoteTaxEstimate(subCents,billingMode,vatReview):null;
+ return {weddingCents,subCents,taxes};
+}
+function renderSavedQuoteAmounts(record,spec){
+ if(!spec||!Array.isArray(spec.lines))return '';
+ const costs=quoteCostPreview(spec);
+ const withWedding=typeof spec.wedding==='boolean'?spec.wedding:/^Comisión:\s*Sí · 10%\s*$/m.test(String(record.request_notes||''));
+ const format=n=>QUOTE_PRICE.format(n/100);
+ const show=(label,n)=>'<p><strong>'+safe(label+': '+format(n))+'</strong></p>';
+ const groups=spec.mode==='alternatives'?spec.lines.map((l,i)=>({bases:[baseQuotePrice(l.code)],manual:l.priceCents,label:'Opción '+(i+1)+' · '})):
+  [{bases:spec.lines.map(l=>baseQuotePrice(l.code)),manual:spec.totalCents,label:''}];
+ return groups.map(g=>{
+  if(Number.isSafeInteger(g.manual)&&g.manual>0)return show(g.label+'Importe indicado',g.manual);
+  const x=quoteReviewNumbers(g.bases,costs,withWedding,spec.billing?.mode,spec.details?.vat==='review');
+  if(x.taxes)return show(g.label+'Total del presupuesto (orientativo)',x.taxes.total);
+  if(Number.isSafeInteger(x.subCents)&&!costs.pending.length)return show(g.label+'Subtotal orientativo antes de impuestos',x.subCents);
+  return '';
+ }).join('');
+}
 function quoteSummary(d){
  const spec=collectRequestServices(d,'presupuesto').spec,plan=spec.plan||{},details=spec.details,billing=spec.billing||{};
  const val=k=>String(d.get(k)||'').trim();
@@ -653,13 +680,7 @@ function quoteSummary(d){
  const lineLabel=l=>(group(l)?group(l)+' · ':'')+description(l);
  const pricedLines=spec.lines.map(l=>({label:lineLabel(l),cents:baseQuotePrice(l.code)}));
  function breakdown(lines,final,title){
-  const basesKnown=lines.every(l=>Number.isSafeInteger(l.cents));
-  const baseCents=basesKnown?lines.reduce((sum,l)=>sum+l.cents,0):null;
-  const beforeCommission=baseCents===null?null:baseCents+costs.knownCents;
-  const weddingCents=!withWedding?0:beforeCommission!==null&&!costs.pending.length?Math.round(beforeCommission/10):null;
-  const subCents=beforeCommission===null||weddingCents===null?null:beforeCommission+weddingCents;
-
-  const taxes=!costs.pending.length?quoteTaxEstimate(subCents,billing.mode,details.vat==='review'):null;
+  const {weddingCents,subCents,taxes}=quoteReviewNumbers(lines.map(l=>l.cents),costs,withWedding,billing.mode,details.vat==='review');
   const reference=taxes?.total??subCents;
   const financialDifference=title&&Number.isSafeInteger(final)&&reference!==null
     ?pair(taxes?'Diferencia entre la estimación y el importe indicado':'Diferencia entre el subtotal y el importe indicado',eur(final-reference)):'';

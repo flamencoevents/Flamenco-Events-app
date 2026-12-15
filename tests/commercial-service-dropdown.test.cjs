@@ -26,7 +26,7 @@ test('quote shows three service/option slots, 14 labels, and separate logistics 
  assert.equal((html.match(/name="transport"/g)||[]).length,1);
  assert.equal((html.match(/name="commission"/g)||[]).length,1);
  assert.doesNotMatch(html,/Número de presupuesto anterior/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-primera-revision/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-total-ficha/);
  assert.doesNotMatch(html,/car_rate_|car_fuel_|name="quote_fuel"|Geoportal/);
  assert.match(html,/0,16 €\/km/);
 });
@@ -40,7 +40,7 @@ test('three services keep one total and are not passed to the incompatible bot',
  assert.match(row.event_description,/Servicio 3: Sonorización/);
  assert.equal(api.formatRequest(row),'');
  const card=api.renderSavedRequest(row);
- assert.match(card,/Total conjunto:/);
+ assert.match(card,/Importe indicado:/);
  assert.doesNotMatch(card,/wa\.me|data-fe-copy/);
 });
 test('alternatives each retain their exact amount and are never summed',()=>{
@@ -247,4 +247,17 @@ test('VAT estimate distinguishes the three fiscal modes, with review and unresol
  const review=api.quoteSummary(form({...base,quote_fiscal_mode:'business_full_invoice',quote_vat:'review'}));
  assert.doesNotMatch(review,/247,06/);
  assert.match(review,/IVA<\/dt><dd>Pendiente de cálculo o revisión/);
+});
+
+test('saved receipt shows the same indicative total from preserved inputs, never the placeholder',()=>{
+ api.setRates('fictional-admin',[['3.2',100000],['2.1',89700]]);
+ const single=saved({quote_wizard:'1',catalog_service:'Cuadro de baile Suite Flamenca II',commission:'Sí · 10%',quote_fiscal_mode:'individual_full_invoice'});
+ assert.match(api.renderSavedRequest(single),/Total del presupuesto \(orientativo\): 1331,00/);
+ assert.doesNotMatch(api.renderSavedRequest(single),/Total conjunto pendiente de calcular/);
+ assert.match(single.request_notes,/Comisión: Sí · 10%/);
+ const unknown=saved({quote_wizard:'1',catalog_service:'custom',quote_detail_0:'Ensayo'});
+ assert.doesNotMatch(api.renderSavedRequest(unknown),/Total conjunto pendiente de calcular|Total del presupuesto/);
+ const alternatives=saved({quote_wizard:'1',quote_mode:'alternatives',catalog_service:'Cuadro de baile Suite Flamenca II',catalog_second:'Dúo Son del Alma',quote_fiscal_mode:'individual_reservation'});
+ assert.match(api.renderSavedRequest(alternatives),/Opción 1 · Total del presupuesto/);
+ assert.match(api.renderSavedRequest(alternatives),/Opción 2 · Total del presupuesto/);
 });
