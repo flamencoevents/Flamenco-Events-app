@@ -75,7 +75,27 @@ def run(output):
             assert callback==PAGES+'portal.html'
             page.goto(callback+'#fixture-login')
             expect(page.locator('.map-hub')).to_have_text('Gestión');geometry(page)
-            if output and width!=320: page.screenshot(path=output/f'gestion-{width}.png',full_page=True)
+            # Each focus or hover must highlight the connector for that exact node.
+            first = page.get_by_role('link', name='Administración', exact=True)
+            branch = page.locator('.management-map svg g').first
+            normal_width = branch.locator('line').evaluate('el => getComputedStyle(el).strokeWidth')
+            first.focus()
+            expect(branch).to_have_class('focused')
+            expect(branch.locator('line')).to_have_css('stroke-width', '2px')
+            assert normal_width != '2px'
+            page.locator('.map-hub').focus()
+            expect(branch).not_to_have_class('focused')
+            if width == 1341:
+                first.hover()
+                expect(branch).to_have_class('pointed')
+                page.locator('.map-hub').hover()
+                expect(branch).not_to_have_class('pointed')
+                page.emulate_media(reduced_motion='reduce')
+                expect(page.locator('.management-map')).to_have_css('animation-name','none')
+                expect(branch).to_have_css('transition-duration','0s')
+                page.emulate_media(reduced_motion='no-preference')
+                expect(page.locator('.management-map')).to_have_css('animation-name','map-appear')
+            if output and width!=320: page.screenshot(path=output/f'gestion-{width}.png',full_page=True,animations='disabled')
             for dept,label in [('administracion','Administración'),('marketing','Marketing'),('comercial','Comercial'),('rrhh','RR. HH.')]:
                 a=page.get_by_role('link',name=label,exact=True);a.focus();a.press('Enter')
                 expect(page.locator('.map-hub')).to_have_text(label);geometry(page)
@@ -84,7 +104,7 @@ def run(output):
                     assert target.is_file(),href
                     if url.fragment and url.path not in ('./rrhh.html','./staff.html'):
                         assert 'id="'+url.fragment+'"' in target.read_text() or 'id="'+url.fragment+'"' in (ROOT/'workflow.js').read_text(),href
-                if output and width!=320:page.screenshot(path=output/f'{dept}-{width}.png',full_page=True)
+                if output and width!=320:page.screenshot(path=output/f'{dept}-{width}.png',full_page=True,animations='disabled')
                 page.go_back();expect(page.locator('.map-hub')).to_have_text('Gestión')
                 page.go_forward();expect(page.locator('.map-hub')).to_have_text(label)
                 page.get_by_role('link',name='Volver a Gestión',exact=False).click()

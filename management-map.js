@@ -51,20 +51,47 @@
   const nodes=groups.map((links,i)=>{
    const node=document.createElement('div');node.className='map-node slot-'+slots[i];map.append(node);
    for(const [label,url] of links){const a=document.createElement('a');a.href=url.startsWith('#')?url:'./'+url;a.textContent=label;node.append(a);}
-   return node;
+   const edge=document.createElementNS(svg.namespaceURI,'g');
+   const line=document.createElementNS(svg.namespaceURI,'line');
+   const tip=document.createElementNS(svg.namespaceURI,'circle');
+   tip.setAttribute('r','2.5');
+   edge.append(line,tip);
+   svg.append(edge);
+   node.addEventListener('pointerenter',event=>{
+    if(event.pointerType!=='touch')edge.classList.add('pointed');
+   });
+   node.addEventListener('pointerleave',()=>edge.classList.remove('pointed'));
+   node.addEventListener('focusin',()=>edge.classList.add('focused'));
+   node.addEventListener('focusout',event=>{
+    if(!node.contains(event.relatedTarget))edge.classList.remove('focused');
+   });
+   return {node,line,tip};
   });
   function connect(){
-   const bounds=map.getBoundingClientRect(),center=hub.getBoundingClientRect();
-   const point=r=>[r.x+r.width/2-bounds.x,r.y+r.height/2-bounds.y];
-   const [x,y]=point(center);
-   svg.replaceChildren(...nodes.map(node=>{
-    const [nx,ny]=point(node.getBoundingClientRect());
-    const line=document.createElementNS(svg.namespaceURI,'line');
-    for(const [k,v] of Object.entries({x1:x,y1:y,x2:nx,y2:ny}))line.setAttribute(k,v);
-    return line;
-   }));
+   const bounds=map.getBoundingClientRect();
+   const center=hub.getBoundingClientRect();
+   const x=center.left+center.width/2-bounds.left;
+   const y=center.top+center.height/2-bounds.top;
+   for(const {node,line,tip} of nodes){
+    const rect=node.getBoundingClientRect();
+    const dx=rect.left+rect.width/2-bounds.left-x;
+    const dy=rect.top+rect.height/2-bounds.top-y;
+    const distance=Math.hypot(dx,dy);
+    if(!distance)continue;
+    // Stop at the label's box so a branch never runs under its text.
+    const inset=Math.min(rect.width/(2*Math.abs(dx)),rect.height/(2*Math.abs(dy)));
+    const end=Math.max(0,1-inset);
+    const start=Math.min(end,(center.width/2+3)/distance);
+    line.setAttribute('x1',x+dx*start);
+    line.setAttribute('y1',y+dy*start);
+    line.setAttribute('x2',x+dx*end);
+    line.setAttribute('y2',y+dy*end);
+    tip.setAttribute('cx',x+dx*end);
+    tip.setAttribute('cy',y+dy*end);
+   }
   }
-  observer=new ResizeObserver(connect);for(const n of [map,hub,...nodes])observer.observe(n);
+  observer=new ResizeObserver(connect);
+  for(const element of [map,hub,...nodes.map(item=>item.node)])observer.observe(element);
   connect();
  }
  root.FEManagementMap={draw};

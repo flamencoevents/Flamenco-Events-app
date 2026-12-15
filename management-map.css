@@ -1,48 +1,91 @@
-body.management-view{background:#f9f6ef;color:#362d24}
-.management-view > [role=status]{color:#fff5e0}
-.management-view header{color:#342a20;border-bottom:1px solid #dcd0be;background:#fffdf7}
-.management-logo{display:none}
-.management-view .portal-brand{display:flex;align-items:center;gap:16px}
-.management-view .management-logo{display:block;width:146px;height:auto;mix-blend-mode:multiply}
-.management-view .portal-brand b{display:none}
-.management-view .portal-brand .label{padding-left:15px;border-left:1px solid #cdbb9e}
-.management-view header .label{color:#776650}
-.management-view main{max-width:1240px;margin:auto;padding:20px clamp(12px,3vw,40px) 40px}
-.management-map.department-map .map-hub{font-size:clamp(19px,2.1vw,26px)}
-.map-back{display:inline-flex;align-items:center;min-height:44px;color:#694a24}
-.management-map{isolation:isolate;position:relative;display:grid;align-items:center;justify-items:center;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto auto auto;gap:clamp(12px,2.6vw,38px);padding:32px clamp(8px,3vw,40px);min-height:min(650px,70vh);background:radial-gradient(ellipse at center,#fffdf9 10%,transparent 65%)}
-.management-map svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1}
-.management-map line{stroke:#b28b54;stroke-width:1.5}
-.management-map .map-hub{grid-area:2/2;margin:0;display:grid;place-content:center;aspect-ratio:1;width:min(100%,176px);padding:8px;text-align:center;border-radius:50%;background:#46372b;color:#fff5e0;border:4px double #cba874;box-shadow:0 0 0 6px #f7f0e4;font:normal clamp(20px,3.2vw,40px)/1.04 Georgia,serif;overflow-wrap:anywhere}
-.map-node{width:min(100%,224px);background:#fffcf6;border:1px solid #c6b396;border-radius:18px;box-shadow:0 4px 14px #6545240b;overflow:hidden;text-align:center}
-.map-node a{display:flex;align-items:center;justify-content:center;min-height:44px;padding:9px;color:#57412c;text-decoration:none;font:500 14px/1.25 system-ui}
-.map-node a:first-child{font:normal 20px/1.15 Georgia,serif;color:#513a21}
-.map-node a+a{border-top:1px solid #e8ddce}
-.map-node a:hover,.map-node a:focus-visible{background:#efe4d1;color:#312215;text-decoration:underline}
-.map-node a:focus-visible{outline:3px solid #795522;outline-offset:-3px}
-.home-map .map-node{border-radius:36px}
-.home-map a{min-height:65px}
-.slot-1{grid-area:1/2}.slot-2{grid-area:1/3}.slot-3{grid-area:2/3}.slot-4{grid-area:3/3}.slot-5{grid-area:3/2}.slot-6{grid-area:3/1}.slot-7{grid-area:2/1}.slot-8{grid-area:1/1}
-@media(max-width:650px){
- .management-view .portal-brand{align-items:flex-start;flex-direction:column;gap:2px}
- .management-view .management-logo{width:122px}
- .management-view .portal-brand .label{padding:0;border:0}
- .management-view main{padding:12px 10px 32px}
- .home-map{min-height:360px;gap:4px;padding:18px 0;grid-template-columns:1fr .88fr 1fr}
- .home-map .slot-1,.home-map .slot-5{width:150px}
- .home-map a,.map-node a:first-child{font-size:17px}
- .management-map .map-hub{font-size:clamp(15px,4.4vw,27px)}
- .department-map{grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:repeat(5,auto);gap:12px 3px;padding:14px 0}
- .department-map .map-node{width:100%;hyphens:auto;overflow-wrap:anywhere}
- .department-map .slot-1{grid-area:1/2/2/6;width:80%}
- .department-map .slot-2{grid-area:2/4/3/7}
- .department-map .slot-3{grid-area:3/5/4/7}
- .department-map .slot-4{grid-area:4/4/5/7}
- .department-map .slot-5{grid-area:5/2/6/6;width:80%}
- .department-map .slot-6{grid-area:4/1/5/4}
- .department-map .slot-7{grid-area:3/1/4/3}
- .department-map .slot-8{grid-area:2/1/3/4}
- .management-map.department-map .map-hub{grid-area:3/3/4/5;width:100%;max-width:142px;padding:2px;font-size:clamp(14px,4vw,20px);border-width:2px}
- .map-node a{font-size:14px}
- .department-map .slot-3 a,.department-map .slot-7 a{padding:8px 3px}
+body.management-view {
+  --map-ink: #302821;
+  --map-accent: #99520e;
+  --map-paper: #fbf9f3;
+  background: var(--map-paper);
+  color: var(--map-ink);
+}
+.management-view > [role=status] { color: #fff7e9; font: 600 11px/1.4 system-ui; letter-spacing: .13em; }
+.management-view header { padding-block: 12px; color: var(--map-ink); border-bottom: 1px solid #e5dfd3; background: var(--map-paper); }
+.management-logo, .management-view .portal-brand b { display: none; }
+.management-view .portal-brand { display: flex; align-items: center; gap: 16px; }
+.management-view .management-logo { display: block; width: 142px; height: auto; mix-blend-mode: multiply; }
+.management-view header .label { color: #62594c; }
+.management-view header button.secondary { background: transparent; border: 1px solid #d4cbbb; border-radius: 2em; color: var(--map-ink); padding: 7px 15px; min-height: 44px; }
+.management-view main { max-width: 1200px; margin: auto; padding: 16px clamp(12px,4vw,56px) 40px; }
+.map-back { display: inline-flex; align-items: center; min-height: 44px; color: #665642; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.management-map {
+  isolation: isolate; position: relative; display: grid; align-items: center; justify-items: center;
+  grid-template-columns: repeat(3,minmax(0,1fr)); grid-template-rows: repeat(3,auto);
+  gap: clamp(14px,2vw,28px); padding: 20px 0; min-height: min(520px,70vh);
+}
+.home-map { max-width: 910px; margin-inline: auto; }
+.management-map svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1; }
+.management-map svg g { color: #c5b59a; }
+.management-map line { stroke: currentColor; stroke-width: 1; }
+.management-map circle { fill: currentColor; }
+.management-map svg g:is(.pointed,.focused) { color: var(--map-accent); }
+.management-map svg g:is(.pointed,.focused) line { stroke-width: 2; }
+.management-map .map-hub {
+  grid-area: 2/2; margin: 0; display: grid; place-content: center; aspect-ratio: 1;
+  width: min(100%,164px); padding: 5px; border-radius: 50%;
+  background: linear-gradient(135deg,#f7d993,#e9ae53); color: #382713;
+  text-align: center; font: 500 clamp(28px,3.6vw,46px)/1.05 Georgia,serif;
+  letter-spacing: -.04em;
+}
+.department-map .map-hub { font-size: clamp(20px,2.1vw,26px); }
+.map-hub:focus-visible { outline: 2px solid var(--map-accent); outline-offset: 4px; }
+.map-node {
+  width: fit-content; min-width: min(100%,136px); max-width: min(100%,240px);
+  padding: 3px 10px; border-radius: 10px; background: var(--map-paper);
+}
+.map-node a {
+  display: flex; align-items: center; justify-content: center; min-height: 34px;
+  padding: 4px 6px; border-radius: 5px; text-align: center;
+  color: #594e40; text-decoration: none; font: 450 15px/1.3 system-ui,sans-serif;
+}
+.map-node a:first-child { color: var(--map-ink); font-size: 18px; font-weight: 650; letter-spacing: -.025em; }
+.map-node:has(a + a) a:first-child { margin-bottom: 3px; }
+.home-map .map-node a { min-height: 52px; font-size: clamp(20px,2.15vw,29px); font-weight: 600; }
+.map-node:focus-within { background: #f3e9d7; }
+.map-node a:focus-visible { color: #693808; outline: 2px solid var(--map-accent); outline-offset: -1px; }
+@media (hover:hover) {
+  .map-node:hover { background: #f3e9d7; }
+  .map-node a:hover { color: #693808; text-decoration: underline; text-underline-offset: 4px; }
+}
+.slot-1 { grid-area: 1/2; } .slot-2 { grid-area: 1/3; } .slot-3 { grid-area: 2/3; }
+.slot-4 { grid-area: 3/3; } .slot-5 { grid-area: 3/2; } .slot-6 { grid-area: 3/1; }
+.slot-7 { grid-area: 2/1; } .slot-8 { grid-area: 1/1; }
+
+@media (prefers-reduced-motion:no-preference) {
+  .management-map { animation: map-appear 180ms ease-out both; }
+  .map-node { transition: background-color 140ms; }
+  .management-map svg g { transition: color 140ms; }
+  .management-map line { transition: stroke-width 140ms; }
+}
+@keyframes map-appear { from { opacity: .45; translate: 0 4px; } to { opacity: 1; translate: 0 0; } }
+
+@media (max-width:650px) {
+  .management-view header { padding: 10px 12px; }
+  .management-view .portal-brand { align-items: flex-start; flex-direction: column; gap: 2px; }
+  .management-view .management-logo { width: 118px; }
+  .management-view .portal-brand .label { font-size: 10px; }
+  .management-view main { padding: 10px 8px 32px; }
+  .home-map { min-height: 365px; gap: 2px; padding: 18px 0; grid-template-columns: 1fr .88fr 1fr; }
+  .map-node { min-width: 0; padding: 2px 3px; hyphens: auto; overflow-wrap: anywhere; }
+  .map-node a { min-height: 44px; padding: 5px 3px; font-size: 14px; }
+  .map-node a:first-child { font-size: 16px; }
+  .home-map .map-node a { font-size: clamp(16px,4.25vw,20px); min-height: 48px; }
+  .home-map .slot-1,.home-map .slot-5 { min-width: max-content; }
+  .home-map .map-hub { font-size: clamp(22px,6vw,32px); }
+  .department-map { grid-template-columns: repeat(6,minmax(0,1fr)); grid-template-rows: repeat(5,auto); gap: 16px 3px; padding: 10px 0; }
+  .department-map .slot-1 { grid-area: 1/2/2/6; }
+  .department-map .slot-2 { grid-area: 2/4/3/7; }
+  .department-map .slot-3 { grid-area: 3/5/4/7; }
+  .department-map .slot-4 { grid-area: 4/4/5/7; }
+  .department-map .slot-5 { grid-area: 5/2/6/6; }
+  .department-map .slot-6 { grid-area: 4/1/5/4; }
+  .department-map .slot-7 { grid-area: 3/1/4/3; }
+  .department-map .slot-8 { grid-area: 2/1/3/4; }
+  .department-map .map-hub { grid-area: 3/3/4/5; width: min(100%,136px); padding: 1px; font-size: clamp(14px,4.1vw,21px); }
 }
