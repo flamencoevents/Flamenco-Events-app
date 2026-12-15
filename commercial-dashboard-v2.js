@@ -24,8 +24,8 @@ const link=document.createElement('a');link.href=signed.data.signedUrl;link.targ
 }catch(error){const output=button.closest('details')?.querySelector('.fe-upload-feedback');if(output)output.textContent='Error al abrir: '+(error.message||'Error de conexión')}
 finally{button.disabled=false}
 });
-host.addEventListener('change',e=>{if(e.target.id==='fe-year-closed'){yearClosed=Number(e.target.value);render();return;} syncQuoteWizard(e.target.form);});
-host.addEventListener('input',e=>{const f=e.target.form;if(f?.hasAttribute('data-quote-wizard'))f.dataset.dirty='1';syncQuoteWizard(f);});
+host.addEventListener('change',e=>{if(e.target.id==='fe-year-closed'){yearClosed=Number(e.target.value);render();return;} syncQuoteWizard(e.target.form);if(e.target.form?.hasAttribute('data-quote-wizard')){e.target.form.dataset.dirty='1';keepQuoteDraft(e.target.form);}});
+host.addEventListener('input',e=>{const f=e.target.form;if(f?.hasAttribute('data-quote-wizard')){f.dataset.dirty='1';syncQuoteWizard(f);keepQuoteDraft(f);}});
 host.addEventListener('click',handleQuoteWizardClick);
 host.addEventListener('submit',prepareReviewRequest);
 host.addEventListener('submit',onSubmit);
@@ -391,6 +391,47 @@ function readWizardPlan(d,lines){
  const catalog=lines.map(l=>l.code&&Object.hasOwn(QUOTE_ARTISTS,l.code)?QUOTE_ARTISTS[l.code]:null);
  return {transport,cars,flight,lodgingArtists:whole('lodging_artists',40),technicalCrew:whole('wizard_tech',30),artistCounts:catalog};
 }
+let quoteDraftOwner=null,quoteDraftMemory=null;
+const QUOTE_DRAFT_TTL=12*60*60*1000;
+function quoteDraftKey(owner){return 'flamenco-events:staff:quote-session:v1:'+owner;}
+function clearQuoteDraft(owner=quoteDraftOwner){
+ if(!owner)return;
+ if(quoteDraftMemory?.owner===owner)quoteDraftMemory=null;
+ try{root.sessionStorage.removeItem(quoteDraftKey(owner));}catch{}
+}
+function keepQuoteDraft(form){
+ if(!quoteDraftOwner||form.dataset.quoteOwner!==quoteDraftOwner||form.dataset.dirty!=='1')return;
+ const values=Object.fromEntries(Array.from(form.elements).filter(e=>e.name&&['INPUT','SELECT','TEXTAREA'].includes(e.tagName)&&e.type!=='hidden'&&e.type!=='submit').map(e=>[e.name,e.value]));
+ const snap={owner:quoteDraftOwner,at:Date.now(),step:Number(form.dataset.step)||0,values};
+ quoteDraftMemory=snap;
+ try{root.sessionStorage.setItem(quoteDraftKey(quoteDraftOwner),JSON.stringify(snap));}catch{}
+}
+function restoreQuoteDraft(form){
+ if(!form||!quoteDraftOwner||form.dataset.quoteOwner===quoteDraftOwner)return;
+ form.dataset.quoteOwner=quoteDraftOwner;
+ let value=quoteDraftMemory?.owner===quoteDraftOwner?quoteDraftMemory:null;
+ if(!value)try{value=JSON.parse(root.sessionStorage.getItem(quoteDraftKey(quoteDraftOwner)));}catch{}
+ if(!value||value.owner!==quoteDraftOwner)return;
+ if(!Number.isFinite(value.at)||Date.now()-value.at>QUOTE_DRAFT_TTL||!value.values||typeof value.values!=='object'){clearQuoteDraft();return;}
+ for(const field of form.elements){
+  if(!field.name||!['INPUT','SELECT','TEXTAREA'].includes(field.tagName)||field.type==='hidden'||!Object.hasOwn(value.values,field.name))continue;
+  const raw=value.values[field.name];
+  if(typeof raw!=='string'||raw.length>5000)continue;
+  if(field.tagName==='SELECT'&&!Array.from(field.options).some(option=>option.value===raw))continue;
+  field.value=raw;
+ }
+ form.dataset.dirty='1';
+ syncQuoteWizard(form);
+ const step=Number.isInteger(value.step)?Math.max(0,Math.min(QUOTE_LAST_STEP,value.step)):0;
+ quoteWizardStep(form,step,{focus:false,save:false});
+}
+function setQuoteOwner(id){
+ const next=typeof id==='string'&&id?id:null,previous=quoteDraftOwner;
+ const host=el('fe-commercial-dashboard');
+ if(previous!==next&&previous){clearQuoteDraft(previous);if(active==='presupuesto'&&host)host.replaceChildren();}
+ quoteDraftOwner=next;
+ if(next&&active==='presupuesto'&&host)render();
+}
 function syncQuoteWizard(form){
  if(!form?.hasAttribute('data-quote-wizard'))return;
  const qty=Number(form.elements.wizard_services.value),altCount=Number(form.elements.wizard_options.value);
@@ -458,7 +499,7 @@ function quoteSummary(d){
   +'<div><h4>Presupuesto</h4>'+pricing+'<h4>Gastos registrados</h4>'+ops+(costs.pending.length?'<p class="fe-muted">Pendientes: '+safe(costs.pending.join(', '))+'.</p>':'')+'<p class="fe-muted">Los gastos se muestran aparte; no se vuelven a sumar al precio final ni calculan impuestos o comisiones.</p></div>'
   +'<div class="fe-quote-review-wide"><h4>Datos comerciales y condiciones</h4><dl>'+extraRows.filter(([,v])=>v).map(([k,v])=>pair(k,v)).join('')+'</dl>'+(billing.cashReview==='general_limit_reached'?'<p class="fe-fiscal-warning">El total de alguna operación llega a 1.000 €. Revisa el medio de pago antes de emitir; el límite general se aplica al total de la operación.</p>':billing.cashReview==='amount_pending'?'<p class="fe-muted">El importe está pendiente. Comprueba el límite de efectivo cuando se conozca el total.</p>':'')+'</div></div>';
 }
-function quoteWizardStep(form,i){
+function quoteWizardStep(form,i,{focus=true,save=true}={}){
  form.dataset.step=String(i);
  form.querySelectorAll('[data-quote-step]').forEach(s=>s.hidden=Number(s.dataset.quoteStep)!==i);
  form.closest('#fe-commercial-dashboard')?.querySelectorAll('[data-step-marker]').forEach(s=>{if(Number(s.dataset.stepMarker)===i)s.setAttribute('aria-current','step');else s.removeAttribute('aria-current');});
@@ -468,7 +509,8 @@ function quoteWizardStep(form,i){
   try{summary.innerHTML=quoteSummary(new FormData(form));}
   catch(e){summary.textContent=e.message;}
  }
- form.querySelector('[data-quote-step="'+i+'"] h3')?.focus();
+ if(focus)form.querySelector('[data-quote-step="'+i+'"] h3')?.focus();
+ if(save)keepQuoteDraft(form);
 }
 function failQuoteStep(form,message){form.querySelector('#fe-action-note').textContent=message;}
 function validateQuoteStep(form,i){
@@ -496,7 +538,7 @@ function validateQuoteStep(form,i){
 }
 async function handleQuoteWizardClick(e){
  const leave=e.target.closest('[data-wiz-leave]');
- if(leave){if(root.document.querySelector('[data-quote-wizard][data-dirty="1"]')&&!root.confirm('¿Volver al panel sin guardar el borrador?'))e.preventDefault();return;}
+ if(leave){const draft=root.document.querySelector('[data-quote-wizard][data-dirty="1"]');if(draft){if(!root.confirm('¿Volver al panel y descartar este borrador?')){e.preventDefault();return;}clearQuoteDraft();draft.removeAttribute('data-dirty');}return;}
  const action=e.target.closest('[data-wiz-prev],[data-wiz-next],[data-flight-copy]');if(!action)return;
  const form=action.closest('[data-quote-wizard]');if(!form)return;const i=Number(form.dataset.step);
  failQuoteStep(form,'');
@@ -594,7 +636,12 @@ function renderBodas(){
  '<p><a href="https://www.bodas.net/emp-Acceso.php" target="_blank" rel="noopener noreferrer">Abrir área de empresas de Bodas.net</a></p>'+
  '<p class="fe-muted">El envío automático está pendiente de conectar el WhatsApp Business de Azahara.</p></div>';
 }
-function render(){const host=el('fe-commercial-dashboard');if(!host)return;if(active==='inicio')host.innerHTML=renderCalendar();if(active==='fechas')host.innerHTML=renderClosed();if(active==='presupuesto'||active==='contrato'){host.innerHTML=renderRequest(active);syncQuoteWizard(host.querySelector('form[data-quote-wizard]'));}if(active==='enviados')host.innerHTML=renderSent();if(active==='clientes')host.innerHTML=renderClients();if(active==='bodas')host.innerHTML=renderBodas();if(active==='otras')host.innerHTML='<h2>Funciones adicionales</h2><p class="fe-muted">Acceso al sistema previo de solicitudes, mensajes, tareas, avisos, cambios solicitados y herramientas auxiliares. Este apartado mantiene los controles existentes.</p>';}
+function render(){const host=el('fe-commercial-dashboard');if(!host)return;if(active==='inicio')host.innerHTML=renderCalendar();if(active==='fechas')host.innerHTML=renderClosed();if(active==='presupuesto'){
+ const open=host.querySelector('form[data-quote-wizard]');
+ if(open){restoreQuoteDraft(open);return;} // Server refreshes must not rebuild the editor.
+ if(host.querySelector('[data-quote-receipt]'))return;
+ host.innerHTML=renderRequest(active);const form=host.querySelector('form[data-quote-wizard]');syncQuoteWizard(form);restoreQuoteDraft(form);
+ }else if(active==='contrato'){host.innerHTML=renderRequest(active);}if(active==='enviados')host.innerHTML=renderSent();if(active==='clientes')host.innerHTML=renderClients();if(active==='bodas')host.innerHTML=renderBodas();if(active==='otras')host.innerHTML='<h2>Funciones adicionales</h2><p class="fe-muted">Acceso al sistema previo de solicitudes, mensajes, tareas, avisos, cambios solicitados y herramientas auxiliares. Este apartado mantiene los controles existentes.</p>';}
 async function onSubmit(e){const form=e.target.closest('[data-fe-request],[data-fe-event],[data-fe-upload-event],[data-fe-upload-ledger],[data-fe-assign-event],[data-fe-assign-ledger],[data-fe-add-artist]');if(!form)return;e.preventDefault();
  if(form.hasAttribute('data-quote-wizard')){
   const i=Number(form.dataset.step);if(i!==QUOTE_LAST_STEP){if(validateQuoteStep(form,i))quoteWizardStep(form,i+1);return;}
@@ -648,7 +695,7 @@ for(const panel of document.querySelectorAll('.fe-attachment-panel')){const uplo
 if(panelKey===key){panel.open=true;const msg=panel.querySelector('.fe-upload-feedback');if(msg)msg.textContent='Documento guardado de forma privada.'}}
 return
 }
-if(form.dataset.feRequest){const d=new FormData(form),services=collectRequestServices(d,form.dataset.feRequest);const record={kind:form.dataset.feRequest,client_name:String(d.get('client_name')||'').trim(),venue:String(d.get('venue')||'').trim(),event_date:d.get('event_date')||null,event_description:services.description,request_notes:requestNotes(d,services),created_by:actor.id};const result=await database.from('commercial_document_requests').insert(record).select('*').single();if(result.error)throw result.error;requests.unshift(result.data);if(form.hasAttribute('data-quote-wizard')){el('fe-commercial-dashboard').innerHTML='<div class="fe-quote-head"><a href="#inicio">‹ Volver al Panel Comercial</a><h2>Datos confirmados</h2><p>Borrador guardado. No se ha generado ni enviado ningún PDF.</p></div>'+renderSavedRequest(result.data)+'<button type="button" data-wiz-new>Crear otro presupuesto</button>';el('fe-commercial-dashboard').querySelector('[data-wiz-new]').addEventListener('click',render,{once:true});return;}render();const n=el('fe-action-note');if(n)n.textContent=usesLegacyQuote(result.data||record)?'Solicitud guardada. Ningún documento se ha enviado automáticamente.':'Borrador guardado. Este formato se generará cuando esté lista la nueva plantilla; no se ha enviado nada.';return}
+if(form.dataset.feRequest){const d=new FormData(form),services=collectRequestServices(d,form.dataset.feRequest);const record={kind:form.dataset.feRequest,client_name:String(d.get('client_name')||'').trim(),venue:String(d.get('venue')||'').trim(),event_date:d.get('event_date')||null,event_description:services.description,request_notes:requestNotes(d,services),created_by:actor.id};const result=await database.from('commercial_document_requests').insert(record).select('*').single();if(result.error)throw result.error;const wizard=form.hasAttribute('data-quote-wizard');if(wizard&&(!quoteDraftOwner||form.dataset.quoteOwner!==quoteDraftOwner))return;if(wizard)clearQuoteDraft();requests.unshift(result.data);if(wizard){el('fe-commercial-dashboard').innerHTML='<div class="fe-quote-head" data-quote-receipt><a href="#inicio">‹ Volver al Panel Comercial</a><h2>Datos confirmados</h2><p>Borrador guardado. No se ha generado ni enviado ningún PDF.</p></div>'+renderSavedRequest(result.data)+'<button type="button" data-wiz-new>Crear otro presupuesto</button>';el('fe-commercial-dashboard').querySelector('[data-wiz-new]').addEventListener('click',()=>{el('fe-commercial-dashboard').replaceChildren();render();},{once:true});return;}render();const n=el('fe-action-note');if(n)n.textContent=usesLegacyQuote(result.data||record)?'Solicitud guardada. Ningún documento se ha enviado automáticamente.':'Borrador guardado. Este formato se generará cuando esté lista la nueva plantilla; no se ha enviado nada.';return}
 if(form.dataset.feEvent){const id=form.dataset.feEvent,ev=clientEvents.find(x=>x.id===id);if(!ev)return;const d=new FormData(form);const fields={};for(const k of ['repertoire','wardrobe','schedule_notes','onsite_contact'])fields[k]=String(d.get(k)||'').trim();const result=await database.from('events').update(fields).eq('id',id).select('id,repertoire,wardrobe,schedule_notes,onsite_contact').single();if(result.error)throw result.error;Object.assign(ev,result.data);render();const n=el('fe-update-feedback');if(n)n.textContent='Cambios guardados correctamente. Revisa los datos antes de comunicárselos al cliente.'}}
 catch(error){const n=form.querySelector('.fe-artist-feedback')||form.querySelector('.fe-upload-feedback')||el('fe-update-feedback')||el('fe-action-note');if(n)n.textContent='Error al guardar: '+(error.message||'Error de conexión');else alert('No se pudo guardar: '+error.message)}
 finally{button.disabled=false}
@@ -682,5 +729,5 @@ function openLedger(year,sourceRow){
  const form=[...document.querySelectorAll('[data-fe-assign-ledger]')].find(x=>x.dataset.feAssignLedger===year+'-'+sourceRow);
  if(form){const panel=form.closest('details');if(panel)panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'center'});}
 }
-root.FECommercialDashboard={init,load,openLedger,clearAccountLinks};
+root.FECommercialDashboard={init,load,openLedger,clearAccountLinks,setQuoteOwner};
 })(window);
