@@ -712,12 +712,13 @@ function followupActions(x){
   items.map(s=>'<option value="'+s+'">'+followupLabels[s]+'</option>').join('')+
   '</select></label><button type="submit">Guardar estado</button><p class="fe-muted" role="status">Usa «Enviado» solo si ya entregaste el PDF al cliente. Esta acción no lo envía.</p></form>';
 }
+const quoteExpiryDay=x=>new Intl.DateTimeFormat('es-ES',{dateStyle:'short',timeZone:'Europe/Madrid'}).format(new Date(x));
 function renderSent(){
  const arr=quotes.filter(x=>Object.hasOwn(followupLabels,x.commercial_status)&&
   /^https:\/\/drive\.google\.com\/file\/d\/[\w-]+\/view(?:\?[^#]*)?$/.test(x.pdf_url));
  let html='<h2>Presupuestos enviados</h2><p class="fe-muted">PDF guardados y su estado comercial. La copia interna no equivale a un envío al cliente. Confirmar no firma ni genera el contrato.</p><p data-fe-followup-notice role="status"></p><div class="fe-list">';
- for(const x of arr){html+='<article class="fe-card"><h3>'+safe(x.client_label||'Cliente por identificar')+'</h3><p>'+safe(x.venue||'Lugar pendiente')+' · '+dateHuman(x.event_date)+'</p><p>Presupuesto '+safe(x.quote_number||'—')+' · '+(x.is_test?'Prueba · ':'')+'<strong>'+followupLabels[x.commercial_status]+'</strong>'+(x.sent_at?' · Fecha de envío registrada: '+dateHuman(x.sent_at.slice(0,10)):'')+'</p>'+
-   (x.commercial_status==='ENVIADO'&&x.expires_at?'<p>Vence '+dateHuman(x.expires_at.slice(0,10))+'</p>':'')+docLink(x.pdf_url,'Consultar presupuesto')+followupActions(x)+'</article>'}
+ for(const x of arr){html+='<article class="fe-card"><h3>'+safe(x.client_label||'Cliente por identificar')+'</h3><p>'+safe(x.venue||'Lugar pendiente')+' · '+dateHuman(x.event_date)+'</p><p>Presupuesto '+safe(x.quote_number||'—')+' · '+(x.is_test?'Prueba · ':'')+'<strong>'+followupLabels[x.commercial_status]+'</strong>'+(x.sent_at?' · Marcado como enviado: '+dateHuman(x.sent_at.slice(0,10)):'')+'</p>'+
+   (x.expires_at?'<p>Vence '+quoteExpiryDay(x.expires_at)+'</p>':'')+docLink(x.pdf_url,'Consultar presupuesto')+followupActions(x)+'</article>'}
  return html+(arr.length?'':'<p>No hay PDF guardados en el seguimiento comercial.</p>')+'</div>';
 }
 async function submitFollowup(e){
