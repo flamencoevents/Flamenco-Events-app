@@ -5,6 +5,10 @@ type Draft = {
  id:string; created_by:string; kind:string; status:string; client_name:string; venue:string;
  event_date:string; event_description:string; request_notes:string; created_at:string; updated_at:string;
 };
+type ProvenanceReceipt = {
+ origin:'COMMERCIAL_PANEL'; schema:'SERVER_ORIGIN_V1'; draftId:string; staffId:string; sealedPayloadHash:string; testMode:false;
+};
+type ReadProvenance = (draftId:string)=>Promise<ProvenanceReceipt|null>; // signed server read of existing write-once FE_Cola journal, never request JSON
 type Pricing = { totalCents:number; rendererDigest:string };
 type Calculates = (draft:Readonly<Draft>) => Promise<Pricing>; // trusted server only, never HTTP request data
 type Review = { draftId:string; staffId:string; snapshotHash:string; rendererDigest:string; totalCents:number; internalDelivery:true; testMode:false };
@@ -24,7 +28,16 @@ export async function readOwnedPanelDraft(db:any, staffId:string, draftId:unknow
  return lookup.data;
 }
 
-async function prepare(draft:Draft,staffId:string,testMode:unknown,calculate:Calculates){
+// The server-origin flow seals this value before inserting the draft. Team bookkeeping may
+// change separately, but staff cannot adopt or modify any of the sealed issuance inputs.
+export async function sealPanelOrigin(draft:Readonly<Draft>){
+ return hash(contract+':origin:'+JSON.stringify([
+  draft.id,draft.created_by,draft.kind,draft.created_at,draft.client_name,draft.venue,
+  draft.event_date,draft.event_description,draft.request_notes
+ ]));
+}
+
+async function prepare(draft:Draft,staffId:string,testMode:unknown,calculate:Calculates,readProvenance:ReadProvenance){
  if(testMode!==false)throw new Problem(409,'La confirmación con copia real está deshabilitada en modo prueba');
  if(!uuid(draft?.id)||!uuid(staffId)||draft.created_by!==staffId||draft.kind!=='presupuesto')
   throw new Problem(404,'No se encontró un borrador propio');
@@ -39,6 +52,12 @@ async function prepare(draft:Draft,staffId:string,testMode:unknown,calculate:Cal
   venue:draft.venue,event_date:draft.event_date,event_description:draft.event_description,
   request_notes:draft.request_notes,created_at:draft.created_at,updated_at:draft.updated_at
  });
+ if(typeof readProvenance!=='function')throw new Problem(503,'No se puede comprobar el origen de la solicitud');
+ const source=await readProvenance(snapshot.id);
+ const sealed=await sealPanelOrigin(snapshot);
+ if(!source||source.origin!=='COMMERCIAL_PANEL'||source.schema!=='SERVER_ORIGIN_V1'||source.testMode!==false||
+    source.draftId!==snapshot.id||source.staffId!==staffId||!digest(source.sealedPayloadHash)||source.sealedPayloadHash!==sealed)
+  throw new Problem(409,'Solo se puede emitir un borrador creado y verificado por el Panel');
  const notes=snapshot.request_notes.split('\n');
  if(!notes[0].startsWith(prefix)||notes.slice(1).some(l=>l.startsWith(prefix)))throw new Problem(422,'Especificación del Panel no válida');
  let spec;try{spec=JSON.parse(notes[0].slice(prefix.length));}catch{throw new Problem(422,'Especificación del Panel no válida');}
@@ -55,16 +74,16 @@ async function prepare(draft:Draft,staffId:string,testMode:unknown,calculate:Cal
 }
 
 export async function makePanelReview(
- args:{draft:Draft;staffId:string;testMode:unknown;calculate:Calculates;secret:string;now:number}
+ args:{draft:Draft;staffId:string;testMode:unknown;calculate:Calculates;readProvenance:ReadProvenance;secret:string;now:number}
 ){
- const {value,canonical}=await prepare(args.draft,args.staffId,args.testMode,args.calculate);
+ const {value,canonical}=await prepare(args.draft,args.staffId,args.testMode,args.calculate,args.readProvenance);
  const reviewHash=await hash(contract+':'+canonical),expiresAt=args.now+lifetime;
  const ticket=[contract,expiresAt,reviewHash,await mac(args.secret,contract+':ticket:'+expiresAt+':'+reviewHash)].join('.');
  return {draftId:value.draftId,totalCents:value.totalCents,ticket,expiresAt,deliveryScope:'internal_pdf_copy_only'};
 }
 
 export async function authorizePanelReview(
- args:{draft:Draft;staffId:string;testMode:unknown;calculate:Calculates;secret:string;now:number;
+ args:{draft:Draft;staffId:string;testMode:unknown;calculate:Calculates;readProvenance:ReadProvenance;secret:string;now:number;
   ticket:unknown; reviewedCents:unknown;authorize:unknown;authorizeInternalCopy:unknown}
 ){
  // These booleans attest a deliberate click; they do not enable deployment or accept a recipient from the client.
@@ -75,7 +94,7 @@ export async function authorizePanelReview(
     Number(expiry)<=args.now||Number(expiry)>args.now+lifetime||
     !await verify(args.secret,contract+':ticket:'+expiry+':'+reviewHash,tag))
   throw new Problem(409,'La revisión no es válida o ha caducado');
- const current=await prepare(args.draft,args.staffId,args.testMode,args.calculate);
+ const current=await prepare(args.draft,args.staffId,args.testMode,args.calculate,args.readProvenance);
  if(await hash(contract+':'+current.canonical)!==reviewHash||current.value.totalCents!==args.reviewedCents)
   throw new Problem(409,'Han cambiado el borrador o el cálculo comercial. Revisa antes de confirmar');
  return {origin:'COMMERCIAL_PANEL',draftId:current.value.draftId,staffId:current.value.staffId,reviewHash,
