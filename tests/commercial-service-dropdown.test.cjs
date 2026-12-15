@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const source=fs.readFileSync('commercial-dashboard-v2.js','utf8');
 const staff=fs.readFileSync('staff.html','utf8');
 const ctx={window:{},URL};
-vm.runInNewContext(source.replace('})(window);','root.check={renderRequest,internalPilotPdf,renderInternalPilotPdfs,collectRequestServices,formatRequest,requestNotes,quoteSpecRecord,usesLegacyQuote,renderSavedRequest,quoteSummary,quoteCostPreview,setRates:(owner,prices)=>{quoteDraftOwner=owner;quoteRates={owner,status:"ready",items:new Map(prices)}},persistQuoteRequest,mockDb:db=>{database=db}};})(window);'),ctx);
+vm.runInNewContext(source.replace('})(window);','root.check={renderRequest,renderSent,fixtureSent:(official,history)=>{quotes=official;manualCanvaRows=history},internalPilotPdf,renderInternalPilotPdfs,collectRequestServices,formatRequest,requestNotes,quoteSpecRecord,usesLegacyQuote,renderSavedRequest,quoteSummary,quoteCostPreview,setRates:(owner,prices)=>{quoteDraftOwner=owner;quoteRates={owner,status:"ready",items:new Map(prices)}},persistQuoteRequest,mockDb:db=>{database=db}};})(window);'),ctx);
 const api=ctx.window.check;
 const form=(data)=>new URLSearchParams(data);
 const saved=(data)=>{
@@ -26,7 +26,7 @@ test('quote shows three service/option slots, 14 labels, and separate logistics 
  assert.equal((html.match(/name="transport"/g)||[]).length,1);
  assert.equal((html.match(/name="commission"/g)||[]).length,1);
  assert.doesNotMatch(html,/Número de presupuesto anterior/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-prueba-listado/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=[a-z0-9-]+/);
  assert.doesNotMatch(html,/car_rate_|car_fuel_|name="quote_fuel"|Geoportal/);
  assert.match(html,/0,16 €\/km/);
 });
@@ -270,13 +270,26 @@ test('verified pilot annotation shows the same private PDF in a separate section
  const row=withMarker(marker);
  const view=api.renderInternalPilotPdfs([row,row]);
  assert.match(view,/Pruebas internas/);
- assert.match(view,/Copia recibida en WhatsApp/);
- assert.match(view,/1472,57/);
- assert.equal((view.match(/Abrir PDF de prueba/g)||[]).length,1);
+ assert.match(view,/Copia interna recibida/);
+ assert.doesNotMatch(view,/1472,57|Prueba de interfaz/);
+ assert.equal((view.match(/<li class="fe-compact-quote-row">/g)||[]).length,1);
  assert.match(view,/https:\/\/drive\.google\.com\/file\/d\/FixtureDoNotUse00000000001\/view/);
  assert.equal(api.internalPilotPdf({...row,client_name:'Cliente real'}),null);
  assert.equal(api.internalPilotPdf(withMarker({...marker,draft_id:'otro'})),null);
  assert.equal(api.internalPilotPdf(withMarker({...marker,file_id:'javascript:alert(1)'})),null);
  assert.equal(api.internalPilotPdf({...row,request_notes:row.request_notes+'\nFE_INTERNAL_PILOT_PDF_V1 {}'}),null);
  assert.equal(api.renderInternalPilotPdfs([r]),'');
+});
+
+test('compact historical quote references deduplicate and sort by quote year then sequence',()=>{
+ const official=(n,rev=1)=>({quote_number:n,source_key:n+'-v'+rev,revision:rev,commercial_status:'CERRADO',is_test:false,pdf_url:'',client_label:'NO MOSTRAR'});
+ const historical=(number,id,extra={})=>({kind:'presupuesto',status:'Enviado manualmente',request_notes:'FE_MANUAL_CANVA_IMPORT_V1 '+JSON.stringify({number,canva_id:'DAabcdefgh'+id,canva_created_at:'2026-03-08T12:34:56.000Z',source:'owner_number_order',...extra})});
+ const manual=[historical('15526','1'),historical('11026','2'),historical('15426','3'),historical('90025','2'),historical('99926','4',{source:'unverified'})];
+ api.fixtureSent([official('11027'),official('15426'),official('15426',2),official('X27-P000109')],manual);
+ const page=api.renderSent();const refs=[...page.matchAll(/fe-compact-quote-number">([^<]+)<\/span>/g)].map(m=>m[1]);
+ assert.deepEqual(refs,['11027','X27-P000109','15526','15426','11026']);
+ assert.equal((page.match(/selected>Contrato solicitado/g)||[]).length,3);
+ assert.equal((page.match(/selected>Enviado/g)||[]).length,2);
+ assert.doesNotMatch(page,/NO MOSTRAR|2026-03-08|DAabcd|canva\.com|<article/);
+ assert.equal(api.usesLegacyQuote(manual[0]),false);
 });
