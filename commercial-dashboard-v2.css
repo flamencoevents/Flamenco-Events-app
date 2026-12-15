@@ -80,7 +80,7 @@
 .fe-main-panel form[data-fe-request="presupuesto"]{
  background:linear-gradient(155deg,#fffcf8 0%,#fbf5ec 100%);
  border-color:#e4d3bf;
- box-shadow:inset 0 2px 0 #f1dfca,0 3px 7px rgba(89,52,29,.07),0 12px 30px rgba(89,52,29,.11);
+ box-shadow:inset 0 2px 0 #f1dfca,0 3px 7px rgba(62,34,19,.17),0 12px 30px rgba(62,34,19,.24);
 }
 .fe-main-panel form[data-fe-request="presupuesto"] select{
  box-shadow:0 1px 2px rgba(89,52,29,.06);
