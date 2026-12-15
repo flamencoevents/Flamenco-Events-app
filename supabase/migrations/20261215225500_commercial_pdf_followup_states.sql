@@ -73,7 +73,7 @@ begin
        set commercial_status=p_next,
            sent_at=case when p_next='ENVIADO' then statement_timestamp() else f.sent_at end
      where f.source_key=p_source_key and f.brand='FLAMENCO_EVENTS' and not f.is_test
-       and f.commercial_status=p_expected
+       and f.generated_at is not null and f.commercial_status=p_expected
        and f.pdf_url ~ '^https://drive[.]google[.]com/file/d/[A-Za-z0-9_-]+/view([?][^#]*)?$'
     returning f.commercial_status,f.sent_at;
   if not found then
