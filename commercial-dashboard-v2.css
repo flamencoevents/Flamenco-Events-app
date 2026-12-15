@@ -188,3 +188,38 @@
 .fe-quote-progress li>a:focus-visible{outline:2px solid #edc796;outline-offset:3px}
 .fe-main-panel .fe-quote-base{margin:0;font-size:12px}
 @media(max-width:540px){.fe-quote-progress li>a{min-height:44px;padding:5px 8px}}
+
+/* Calendario Comercial: las seis semanas caben sin acortar la zona táctil. */
+.fe-calendar-view .fe-month-calendar{gap:3px;margin:6px 0}
+.fe-calendar-view .fe-month-calendar .fe-day-label{padding:1px 0}
+.fe-calendar-view .fe-month-calendar .fe-day,
+.fe-calendar-view .fe-month-calendar button.fe-day{min-height:44px;min-width:0;padding:4px 5px;line-height:1.2;display:grid;grid-template-columns:1fr auto;grid-template-rows:auto 1fr;gap:0 3px;align-content:start;text-align:left;color:#5c5145}
+.fe-calendar-view .fe-month-calendar button.fe-day{background:#eef5fc;border-color:#9ac1e7}
+.fe-calendar-view .fe-month-calendar button.fe-day:focus-visible,
+.fe-calendar-view .fe-month-calendar button[aria-expanded=true]{outline:2px solid #264d73;outline-offset:-2px}
+.fe-calendar-view .fe-month-calendar .fe-day small{grid-column:1/-1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fe-calendar-view .fe-event-count{justify-self:end;padding:0 3px;border-radius:4px;background:#d3e6f8;color:#23486c;font-size:10px;font-weight:700}
+.fe-calendar-view .fe-home-head{gap:4px 12px}
+.fe-calendar-view .fe-home-head p,.fe-calendar-view .fe-month-calendar+p{margin:2px 0}
+.fe-calendar-view .fe-cal-controls{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:6px;text-align:center}
+.fe-calendar-view .fe-cal-controls button{min-height:44px}
+.fe-month-details h3,.fe-month-details ul{margin:4px 0}
+.fe-month-details[hidden]{display:none}
+@media(min-width:761px) and (max-height:850px){
+ #workspace:has(.fe-calendar-view)>#heading,#workspace:has(.fe-calendar-view)>#identity{margin:3px 0}
+ #workspace:has(.fe-calendar-view)>.fe-main-tabs{padding:4px 0;margin:0 0 4px!important}
+ #fe-commercial-dashboard:has(.fe-calendar-view){margin:0;padding-block:4px}
+}
+@media(max-width:540px){
+ .fe-calendar-view .fe-cal-controls{width:100%;font-size:12px}
+ .fe-calendar-view .fe-cal-controls button{padding-inline:6px;font-size:11px}
+ .fe-calendar-view .fe-month-calendar .fe-day small{display:none}
+}
+
+@media(max-width:760px){
+ #workspace:has(.fe-calendar-view)>#heading,#workspace:has(.fe-calendar-view)>#identity{margin:4px 0}
+ #workspace:has(.fe-calendar-view)>.fe-main-tabs{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:4px 0;margin:0 0 4px!important}
+ #workspace:has(.fe-calendar-view)>.fe-main-tabs button{flex:0 0 auto;min-height:44px}
+ #fe-commercial-dashboard:has(.fe-calendar-view){margin:0;padding:5px 0}
+ .fe-calendar-view .fe-home-head h2{font-size:20px}
+}
