@@ -177,3 +177,7 @@
 .fe-quote-review-grid ul{margin:0 0 6px;padding-left:18px}
 .fe-quote-review-wide{grid-column:1/-1}
 @media(max-width:620px){.fe-quote-review-grid{grid-template-columns:minmax(0,1fr)}}
+
+.fe-fiscal-company{margin:0;color:#513c25}
+.fe-fiscal-tip{grid-column:1/-1;margin:0}
+.fe-fiscal-warning{background:#fff1d6;border-left:3px solid #916032;padding:8px 10px;color:#5a3620}
