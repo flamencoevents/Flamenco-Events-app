@@ -201,7 +201,7 @@ test('kilometraje distingue 0 km de pendiente y redondea una vez por vehículo',
 
 test('itemized summary reconciles each alternative or the single confirmed total without double-counting',()=>{
  api.setRates('fictional-admin',[['3.2',146280],['2.1',89700]]);
- const common={quote_wizard:'1',catalog_service:'Cuadro de baile Suite Flamenca II',transport:'Coche',car_count:'1',car_origin_0:'Belicena, Granada',car_km_0:'370',quote_tolls:'4,20',quote_extras:'15' ,quote_fiscal_mode:'individual_reservation'};
+ const common={quote_wizard:'1',catalog_service:'Cuadro de baile Suite Flamenca II',transport:'Coche',car_count:'1',car_origin_0:'Belicena, Granada',car_km_0:'370',quote_tolls:'4,20',quote_extras:'15',quote_vat:'review',quote_fiscal_mode:'individual_reservation'};
  const text=api.quoteSummary(form({...common,price:'1600'}));
  assert.match(text,/1462,80/);
  assert.match(text,/Kilometraje · vehículo 1<\/dt><dd>118,40/);
@@ -228,4 +228,22 @@ test('wedding commission is 10% of known catalogue plus expenses and remains pen
  assert.match(out,/Subtotal conocido antes de ajustes e impuestos<\/dt><dd>1739,32/);
  const missing=api.quoteSummary(form({...source,car_km_0:''}));
  assert.match(missing,/Comisión wedding \(10 %\)<\/dt><dd>Por calcular/);
+});
+
+test('VAT estimate distinguishes the three fiscal modes, with review and unresolved expenses safeguards',()=>{
+ api.setRates('fictional-admin',[['3.2',100000]]);
+ const base={quote_wizard:'1',catalog_service:'Cuadro de baile Suite Flamenca II'};
+ const cash=api.quoteSummary(form({...base,quote_fiscal_mode:'individual_full_invoice'}));
+ assert.match(cash,/IVA \(21 % orientativo\)<\/dt><dd>210,00/);
+ assert.match(cash,/Total orientativo según modalidad<\/dt><dd>1210,00/);
+ const reservation=api.quoteSummary(form({...base,quote_fiscal_mode:'individual_reservation'}));
+ assert.match(reservation,/IVA de la reserva \(21 % orientativo\)<\/dt><dd>54,93/);
+ assert.match(reservation,/IVA del resto del servicio<\/dt><dd>Pendiente de revisión/);
+ const business=api.quoteSummary(form({...base,quote_fiscal_mode:'business_full_invoice'}));
+ assert.match(business,/IVA \(21 % orientativo\)<\/dt><dd>247,06/);
+ assert.match(business,/Retención IRPF orientativa \(15 %, si procede\)<\/dt><dd>-176,47/);
+ assert.match(business,/Datos del evento[\s\S]*Datos económicos/);
+ const review=api.quoteSummary(form({...base,quote_fiscal_mode:'business_full_invoice',quote_vat:'review'}));
+ assert.doesNotMatch(review,/247,06/);
+ assert.match(review,/IVA<\/dt><dd>Pendiente de cálculo o revisión/);
 });

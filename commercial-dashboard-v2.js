@@ -615,6 +615,32 @@ function quoteCostPreview(spec){
  add('Dietas',d.meals,d.meal_count>0);add('Extras',d.extras,!!d.extras_text);
  return {items,pending,knownCents:items.reduce((sum,row)=>sum+row.value,0)};
 }
+// Parámetros del escenario FE3 actual (IVA 21 %, reserva 30 %, retención profesional 15 %).
+// Es una estimación comercial; las bases y tipos definitivos se revisan antes de emitir.
+function quoteTaxEstimate(cents,mode,review){
+ if(review||!Number.isSafeInteger(cents)||cents<=0)return null;
+ const vatPercent=21,reservationPercent=30,withholdingPercent=15;
+ function result(base,vat,withholding,total,reservation=null){
+  return {base,vat,withholding,total,reservation};
+ }
+ if(mode==='individual_full_invoice'){
+  const vat=Math.round(cents*vatPercent/100);return result(cents,vat,0,cents+vat);
+ }
+ if(mode==='business_full_invoice'){
+  const base=Math.round(cents*100/(100-withholdingPercent));
+  const withholding=Math.round(base*withholdingPercent/100),vat=Math.round(base*vatPercent/100);
+  return result(base,vat,withholding,base+vat-withholding);
+ }
+ if(mode==='individual_reservation'){
+  const approx=Math.round(cents/(1-reservationPercent*vatPercent/(100*(100+vatPercent))));
+  for(let delta=-5;delta<=5;delta++){
+   const total=approx+delta,reservation=Math.round(total*reservationPercent/100);
+   const base=Math.round(reservation*100/(100+vatPercent)),vat=reservation-base;
+   if(total-vat===cents)return result(base,vat,0,total,reservation);
+  }
+ }
+ return null;
+}
 function quoteSummary(d){
  const spec=collectRequestServices(d,'presupuesto').spec,plan=spec.plan||{},details=spec.details,billing=spec.billing||{};
  const val=k=>String(d.get(k)||'').trim();
@@ -632,13 +658,23 @@ function quoteSummary(d){
   const beforeCommission=baseCents===null?null:baseCents+costs.knownCents;
   const weddingCents=!withWedding?0:beforeCommission!==null&&!costs.pending.length?Math.round(beforeCommission/10):null;
   const subCents=beforeCommission===null||weddingCents===null?null:beforeCommission+weddingCents;
-  const financialDifference=Number.isSafeInteger(final)&&subCents!==null
-    ?pair('Diferencia entre el subtotal y el importe indicado',eur(final-subCents)):'';
+
+  const taxes=!costs.pending.length?quoteTaxEstimate(subCents,billing.mode,details.vat==='review'):null;
+  const reference=taxes?.total??subCents;
+  const financialDifference=Number.isSafeInteger(final)&&reference!==null
+    ?pair(taxes?'Diferencia entre la estimación y el importe indicado':'Diferencia entre el subtotal y el importe indicado',eur(final-reference)):'';
+  const taxRows=taxes?(
+    pair(taxes.reservation!==null?'Base imponible orientativa de la reserva':'Base imponible orientativa',eur(taxes.base))
+    +pair(taxes.reservation!==null?'IVA de la reserva (21 % orientativo)':'IVA (21 % orientativo)',eur(taxes.vat))
+    +(taxes.reservation!==null?pair('Reserva orientativa (incluye IVA)',eur(taxes.reservation))+pair('IVA del resto del servicio','Pendiente de revisión'): '')
+    +(billing.mode==='business_full_invoice'?pair('Retención IRPF orientativa (15 %, si procede)',eur(-taxes.withholding)):'')
+    +pair('Total orientativo según modalidad',eur(taxes.total))
+   ):pair('IVA','Pendiente de cálculo o revisión');
   return '<dl>'+lines.map(l=>pair('Base de catálogo · '+l.label,l.cents===null?'Precio base por consultar':eur(l.cents))).join('')
    +costs.items.map(r=>pair(r.label,eur(r.value))).join('')
    +(withWedding?pair('Comisión wedding (10 %)',money(weddingCents)):'')
    +pair('Subtotal conocido antes de ajustes e impuestos',money(subCents))
-   +financialDifference+pair(title,money(final))+'</dl>';
+   +taxRows+financialDifference+pair(title,money(final))+'</dl>';
  }
  const pricing=spec.mode==='alternatives'
   ?spec.lines.map((l,i)=>'<h5>Opción '+(i+1)+'</h5>'+breakdown([pricedLines[i]],l.priceCents,'Precio final opción '+(i+1))).join('')
@@ -646,15 +682,15 @@ function quoteSummary(d){
   :breakdown(pricedLines,spec.totalCents,'Precio final conjunto');
  const baseNote='<p class="fe-muted">'+(costs.items.length?safe('Subtotal de gastos registrados: '+eur(costs.knownCents)+'. '):'')
   +(costs.pending.length?safe('Gastos pendientes: '+costs.pending.join(', ')+'. '):'')
-  +safe('Los ajustes e impuestos no se calculan aquí. Si indicaste un total final, la diferencia no se añade de nuevo.')+'</p>';
+  +safe('El IVA y el total fiscal son orientativos según los parámetros actuales; revisa si son aplicables antes de emitir. Si indicaste un total final, la diferencia no se añade de nuevo.')+'</p>';
  const routes=(plan.cars||[]).map((car,i)=>pair('Vehículo '+(i+1),car.origin+(car.km===null?' · Km pendientes':' · '+car.km+' km de ida'))).join('');
  const f=plan.flight?pair('Vuelos',plan.flight.from+' → '+plan.flight.to+' · '+plan.flight.out+' / '+plan.flight.back+' · '+plan.flight.pax+' viajeros'):'';
- const extraRows=[['Tipo de cliente',quoteClientKind(billing)],['Comisión wedding',val('commission')],['Sonido e iluminación',val('sound')],['Tarima',val('stage')],['Descripción de extras',details.extras_text],['Modalidad fiscal',QUOTE_BILLING_LABELS[billing.mode]],['IVA',details.vat?'Revisar antes de emitir':billing.mode==='individual_reservation'?'Reserva anticipada; revisar también el resto del servicio':'Según la operación, no el medio de pago'],...(billing.mode==='business_full_invoice'?[['Importe a facturar','100 % del presupuesto'],['IRPF','15 % profesional, cuando proceda y previa revisión']]:[]),['Facturación',details.invoice_details],['Condiciones',details.conditions],['Artistas, pases y duración',val('event_description')]];
+ const extraRows=[['Tipo de cliente',quoteClientKind(billing)],['Comisión wedding',val('commission')],['Sonido e iluminación',val('sound')],['Tarima',val('stage')],['Descripción de extras',details.extras_text],['Modalidad fiscal',QUOTE_BILLING_LABELS[billing.mode]],['IVA',details.vat?'Revisar antes de emitir':billing.mode==='individual_reservation'?'Reserva anticipada; revisar también el resto del servicio':'Según la operación, no el medio de pago'],...(billing.mode==='business_full_invoice'?[['Importe a facturar','100 % del presupuesto'],['IRPF','15 % profesional, cuando proceda y previa revisión']]:[]),['Facturación',details.invoice_details],['Condiciones',details.conditions]];
  const staff=plan.artistCounts?.length
   ?(spec.mode==='alternatives'?plan.artistCounts.map((n,i)=>'Opción '+(i+1)+': '+(n===null?'por determinar':n)).join(' · '):plan.artistCounts.includes(null)?'Por determinar':String(plan.artistCounts.reduce((a,b)=>a+b,0)))+(plan.technicalCrew!=null?' · Técnicos adicionales: '+plan.technicalCrew:''):'Por determinar';
- return '<div class="fe-quote-review-grid"><div><h4>Datos del evento</h4><dl>'+pair('Cliente',val('client_name'))+pair('Fecha',dateHuman(val('event_date')))+pair('Lugar',val('venue'))+pair('Artistas estimados',staff)+pair('Transporte',plan.transport||'Por determinar')+routes+f+pair('Artistas con alojamiento',plan.lodgingArtists??'Por determinar')+(Number.isInteger(details.nights)?pair('Noches',details.nights):'')+'</dl></div>'
-  +'<div><h4>Desglose del precio</h4>'+pricing+baseNote+'</div>'
-  +'<div class="fe-quote-review-wide"><h4>Datos comerciales y condiciones</h4><dl>'+extraRows.filter(([,v])=>v).map(([k,v])=>pair(k,v)).join('')+'</dl>'+(billing.cashReview==='general_limit_reached'?'<p class="fe-fiscal-warning">El total de alguna operación llega a 1.000 €. Revisa el medio de pago antes de emitir; el límite general se aplica al total de la operación.</p>':billing.cashReview==='amount_pending'?'<p class="fe-muted">El importe está pendiente. Comprueba el límite de efectivo cuando se conozca el total.</p>':'')+'</div></div>';
+ return '<div class="fe-quote-review-grid"><div><h4>Datos del evento</h4><dl>'+pair('Cliente',val('client_name'))+pair('Fecha',dateHuman(val('event_date')))+pair('Lugar',val('venue'))+pair('Artistas estimados',staff)+pair('Transporte',plan.transport||'Por determinar')+routes+f+pair('Artistas con alojamiento',plan.lodgingArtists??'Por determinar')+(Number.isInteger(details.nights)?pair('Noches',details.nights):'')+(val('event_description')?pair('Artistas, pases y duración',val('event_description')):'')+'</dl></div>'
+  +'<div><h4>Datos económicos</h4>'+pricing+baseNote
+  +'<h5>Datos comerciales y condiciones</h5><dl>'+extraRows.filter(([,v])=>v).map(([k,v])=>pair(k,v)).join('')+'</dl>'+(billing.cashReview==='general_limit_reached'?'<p class="fe-fiscal-warning">El total de alguna operación llega a 1.000 €. Revisa el medio de pago antes de emitir; el límite general se aplica al total de la operación.</p>':billing.cashReview==='amount_pending'?'<p class="fe-muted">El importe está pendiente. Comprueba el límite de efectivo cuando se conozca el total.</p>':'')+'</div></div>';
 }
 function quoteStepLink(i){return '#presupuesto/paso-'+(i+1);}
 function linkedQuoteStep(){const match=root.location.hash.match(/^#presupuesto\/paso-([1-7])$/);return match?Number(match[1])-1:null;}
