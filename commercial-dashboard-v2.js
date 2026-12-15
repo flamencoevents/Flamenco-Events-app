@@ -352,6 +352,16 @@ const QUOTE_STEPS=['Cliente','Servicios','Transporte','Alojamiento y dietas','Da
 const QUOTE_LAST_STEP=QUOTE_STEPS.length-1;
 const QUOTE_AIRPORTS={AGP:'Málaga',SVQ:'Sevilla',VLC:'Valencia',BCN:'Barcelona',PMI:'Palma de Mallorca',LPA:'Gran Canaria',BIO:'Bilbao',OVD:'Asturias / Oviedo',SCQ:'Santiago de Compostela',MAD:'Madrid',ALC:'Alicante',TFS:'Tenerife Sur',TFN:'Tenerife Norte',IBZ:'Ibiza',MAH:'Menorca',ACE:'Lanzarote',FUE:'Fuerteventura',GRX:'Granada',XRY:'Jerez',LEI:'Almería',LCG:'A Coruña',VGO:'Vigo',SDR:'Santander',EAS:'San Sebastián',PNA:'Pamplona',ZAZ:'Zaragoza',GRO:'Girona',REU:'Reus',RMU:'Murcia',VLL:'Valladolid',SPC:'La Palma',VIT:'Vitoria',LEN:'León',SLM:'Salamanca',RJL:'Logroño',CDT:'Castellón',BJZ:'Badajoz',MLN:'Melilla'};
 const QUOTE_ARTISTS={'1.1':1,'1.2':2,'1.3':3,'1.4':4,'2.1':2,'2.2':3,'2.3':4,'2.4':5,'3.1':3,'3.2':4,'3.3':4,'3.4':5,'4.1':1,'4.2':0};
+const QUOTE_CAR_RATE_CENTS_PER_KM=16;
+function quoteCarMileage(raw){
+ const value=String(raw??'').trim();
+ if(!value)return {km:null,mileageCents:null};
+ const units=value.match(/^(\d{1,4})(?:[,.](\d{1,2}))?$/);
+ if(!units)throw Error('Indica los kilómetros de ida (hasta 9999, con un máximo de dos decimales).');
+ const centiKm=Number(units[1])*100+Number((units[2]||'').padEnd(2,'0'));
+ if(centiKm>999900)throw Error('Los kilómetros de ida no pueden superar 9999.');
+ return {km:centiKm/100,mileageCents:Math.round(centiKm*2*QUOTE_CAR_RATE_CENTS_PER_KM/100)};
+}
 const WIZARD_COUNTS='<option>1</option><option>2</option><option>3</option>';
 function quoteStep(i,inner){
  return '<section class="fe-quote-step" data-quote-step="'+i+'"'+(i?' hidden':'')+' aria-labelledby="fe-quote-step-'+i+'"><h3 id="fe-quote-step-'+i+'" tabindex="-1">'+QUOTE_STEPS[i]+'</h3>'+inner+'</section>';
@@ -364,8 +374,6 @@ function quoteVehicle(i){
  return '<fieldset class="fe-quote-detail-group" data-quote-car="'+i+'" hidden disabled><legend>Vehículo '+(i+1)+'</legend><div class="fe-fields">'
  +'<label>¿Desde dónde sale?<input name="car_origin_'+i+'" maxlength="90" placeholder="Municipio de origen" required></label>'
  +'<label>Kilómetros de ida<input name="car_km_'+i+'" inputmode="decimal" maxlength="7" placeholder="Por consultar"></label>'
- +'<label>Consumo (L/100 km)<input name="car_rate_'+i+'" inputmode="decimal" maxlength="6" placeholder="Según vehículo"></label>'
- +'<label>Precio del combustible (€/L)<input name="car_fuel_'+i+'" inputmode="decimal" maxlength="6" placeholder="Precio consultado"></label>'
  +'<a data-car-route="'+i+'" target="_blank" rel="noopener noreferrer" hidden>Consultar distancia en Google Maps</a>'
  +'<p class="fe-muted" data-car-cost="'+i+'" aria-live="polite"></p></div></fieldset>';
 }
@@ -381,7 +389,7 @@ function renderQuoteWizard(){
  +quoteStep(0,quoteFields('<label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Fecha del evento<input type="date" name="event_date" required></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Localidad o recinto"></label>'))
  +quoteStep(1,quoteFields('<label>¿Cuántos servicios quiere el cliente?<select name="wizard_services">'+WIZARD_COUNTS+'</select></label><label data-wiz-option-count>¿Cuántas opciones incluimos en el mismo presupuesto?<select name="wizard_options">'+WIZARD_COUNTS+'</select></label><label>Personal técnico adicional (si aplica)<input name="wizard_tech" type="number" min="0" max="30" placeholder="Por confirmar"></label>')+'<p class="fe-muted" data-fe-quote-mode-note aria-live="polite"></p>'+product+staff)
  +quoteStep(2,quoteFields('<label>Transporte<select name="transport"><option value="">Selecciona una modalidad</option><option value="Coche">Vehículo/s</option><option value="Avión">Avión</option><option value="Mixto">Avión y vehículo</option><option value="Por determinar">Por determinar</option></select></label>')
- +'<fieldset data-wiz-cars class="fe-quote-detail-group" hidden disabled><legend>En vehículo</legend>'+quoteFields('<label>¿Cuántos coches viajan?<select name="car_count">'+Array.from({length:10},(_,i)=>'<option>'+(i+1)+'</option>').join('')+'</select></label><label>Peajes totales (€)<input name="quote_tolls" inputmode="decimal" maxlength="10" placeholder="Sin indicar"></label><a href="https://geoportalgasolineras.es/geoportal-instalaciones/" target="_blank" rel="noopener noreferrer">Consultar combustible en el Geoportal</a>')+'<p class="fe-muted">La estimación multiplica los kilómetros de ida por dos y usa el consumo y el precio indicado para cada coche.</p>'+Array.from({length:10},(_,i)=>quoteVehicle(i)).join('')+'</fieldset>'
+ +'<fieldset data-wiz-cars class="fe-quote-detail-group" hidden disabled><legend>En vehículo</legend>'+quoteFields('<label>¿Cuántos coches viajan?<select name="car_count">'+Array.from({length:10},(_,i)=>'<option>'+(i+1)+'</option>').join('')+'</select></label><label>Peajes totales (€)<input name="quote_tolls" inputmode="decimal" maxlength="10" placeholder="Sin indicar"></label>')+'<p class="fe-muted">Por cada coche: kilómetros de ida × 2 (ida y vuelta) × 0,16 €/km.</p>'+Array.from({length:10},(_,i)=>quoteVehicle(i)).join('')+'</fieldset>'
  +'<fieldset data-wiz-flight class="fe-quote-detail-group" hidden disabled><legend>En avión · ida y vuelta</legend>'+quoteFields(airportInput('flight_from','Aeropuerto de origen')+airportInput('flight_to','Aeropuerto de destino')+'<label>Fecha de ida<input type="date" name="flight_out" required></label><label>Fecha de vuelta<input type="date" name="flight_back" required></label><label>Personas que vuelan<input type="number" min="1" max="40" name="flight_pax" required placeholder="Confirmar viajeros"></label><label>2.ª tarifa más económica, total ida y vuelta (€)<input name="flight_quote" inputmode="decimal" maxlength="10" placeholder="Pendiente de consulta"></label><button type="button" class="fe-alt" data-flight-copy>Copiar consulta para el agente</button><a href="https://www.google.com/travel/flights" target="_blank" rel="noopener noreferrer">Abrir Google Vuelos</a>')+'<p class="fe-muted">Indica fechas que cubran el evento. Al comparar, usa el mismo número de viajeros y el mismo equipaje. La tarifa no se rellena automáticamente.</p></fieldset>')
  +quoteStep(3,quoteFields('<label>¿Cuántos artistas necesitan alojamiento?<input type="number" min="0" max="40" name="lodging_artists" placeholder="0 si no hace falta"></label>')+'<fieldset data-wiz-hotel class="fe-quote-detail-group" hidden disabled><legend>Datos del alojamiento</legend>'+quoteFields('<label>Noches de hotel<input type="number" min="0" max="99" name="quote_nights" placeholder="Por confirmar"></label><label>Importe de alojamiento (€)<input inputmode="decimal" name="quote_hotel" maxlength="10" placeholder="Pendiente de calcular"></label>')+'</fieldset>'+renderQuoteDetails(['Dietas']))
  +quoteStep(4,quoteFields(extras+optionPrices))
@@ -393,13 +401,6 @@ function readWizardPlan(d,lines){
  const get=k=>String(d.get(k)||'').trim();
  const transport=get('transport'),cars=[];
  const byCar=['Coche','Mixto'].includes(transport),byAir=['Avión','Mixto'].includes(transport);
- function decimal(k,limit,{allowZero=false,places=2}={}){
-  const raw=get(k);if(!raw)return null;
-  if(!/^\d+(?:[,.]\d+)?$/.test(raw)||((raw.split(/[,.]/)[1]||'').length>places))throw Error('Revisa los números de transporte.');
-  const num=Number(raw.replace(',','.'));
-  if(!Number.isFinite(num)||num>limit||num<0||!allowZero&&num===0)throw Error('Revisa los valores de transporte.');
-  return num;
- }
  const whole=(k,max,minimum=0)=>{
   const raw=get(k);if(!raw)return null;
   if(!/^\d{1,2}$/.test(raw)||Number(raw)>max||Number(raw)<minimum)throw Error('Indica un número entero válido en '+({lodging_artists:'alojamiento',flight_pax:'viajeros',wizard_tech:'personal técnico'}[k]||k)+'.');
@@ -409,8 +410,7 @@ function readWizardPlan(d,lines){
   const count=whole('car_count',10,1);if(count===null)throw Error('Indica cuántos coches viajan.');
   for(let i=0;i<count;i++){
    const origin=get('car_origin_'+i);if(!origin||origin.length>90)throw Error('Indica el origen del vehículo '+(i+1)+'.');
-   const km=decimal('car_km_'+i,9999),consumption=decimal('car_rate_'+i,50),eurPerL=decimal('car_fuel_'+i,10,{places:3});
-   cars.push({origin,km,consumption,eurPerL,fuelCents:km===null||consumption===null||eurPerL===null?null:Math.round(2*km*consumption*eurPerL)});
+   cars.push({origin,...quoteCarMileage(get('car_km_'+i))});
   }
  }
  let flight=null;
@@ -423,7 +423,7 @@ function readWizardPlan(d,lines){
   flight={from,to,out,back,pax,secondFareCents:get('flight_quote')?parseQuoteAmount(get('flight_quote')):null};
  }
  const catalog=lines.map(l=>l.code&&Object.hasOwn(QUOTE_ARTISTS,l.code)?QUOTE_ARTISTS[l.code]:null);
- return {transport,cars,flight,lodgingArtists:whole('lodging_artists',40),technicalCrew:whole('wizard_tech',30),artistCounts:catalog};
+ return {transport,cars,...(byCar?{carRateCentsPerKm:QUOTE_CAR_RATE_CENTS_PER_KM}:{}),flight,lodgingArtists:whole('lodging_artists',40),technicalCrew:whole('wizard_tech',30),artistCounts:catalog};
 }
 let quoteDraftOwner=null,quoteDraftMemory=null,suspendedQuoteDraftOwner=null;
 const QUOTE_DRAFT_TTL=12*60*60*1000;
@@ -595,9 +595,11 @@ function syncQuoteWizard(form){
   const get=key=>form.elements[key+'_'+i].value.trim(),origin=get('car_origin');
   const link=group.querySelector('[data-car-route]');link.hidden=!origin||!venue;
   if(!link.hidden)link.href='https://www.google.com/maps/dir/?'+new URLSearchParams({api:'1',origin,destination:venue,travelmode:'driving'});
-  const data=['car_km','car_rate','car_fuel'].map(key=>get(key));
-  const nums=data.map(raw=>Number(raw.replace(',','.')));
-  group.querySelector('[data-car-cost]').textContent=data.every((v,i)=>/^\d+(?:[.,]\d+)?$/.test(v)&&nums[i]>0)?'Combustible ida y vuelta: '+QUOTE_PRICE.format(Math.round(2*nums[0]*nums[1]*nums[2])/100):'Estimación pendiente: indica km, consumo y €/L.';
+  const cost=group.querySelector('[data-car-cost]');
+  try{
+   const {km,mileageCents}=quoteCarMileage(get('car_km'));
+   cost.textContent=mileageCents===null?'Importe pendiente: indica los kilómetros de ida.':'Ida y vuelta: '+(km*2).toLocaleString('es-ES',{maximumFractionDigits:2})+' km · '+QUOTE_PRICE.format(mileageCents/100);
+  }catch(e){cost.textContent=e.message;}
  });
  show('[data-wiz-hotel]',Number(form.elements.lodging_artists.value)>0);
 }
@@ -607,7 +609,7 @@ function quoteCostPreview(spec){
   if(Number.isSafeInteger(value)&&value>=0)items.push({label,value});
   else if(expected)pending.push(label);
  };
- (plan.cars||[]).forEach((car,i)=>add('Combustible · vehículo '+(i+1),car.fuelCents,true));
+ (plan.cars||[]).forEach((car,i)=>{const fixed=Object.hasOwn(car,'mileageCents');add((fixed?'Kilometraje':'Combustible')+' · vehículo '+(i+1),fixed?car.mileageCents:car.fuelCents,true);});
  if(plan.flight)add('Vuelos ida y vuelta',plan.flight.secondFareCents,true);
  add('Peajes',d.tolls);add('Alojamiento',d.hotel,plan.lodgingArtists>0);
  add('Dietas',d.meals,d.meal_count>0);add('Extras',d.extras,!!d.extras_text);

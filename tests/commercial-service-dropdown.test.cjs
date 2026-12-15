@@ -20,13 +20,15 @@ test('quote shows three service/option slots, 14 labels, and separate logistics 
  assert.doesNotMatch(first,/Dúo Son del Alma|€|https:\/\/|@/);
  assert.match(html,/data-quote-subproduct="0" hidden/);
  assert.match(html,/<select name="catalog_service" disabled>/);
- for(const name of ['quote_mode','catalog_third','quote_amount_2','car_origin_0','car_km_0','car_rate_0','car_fuel_0','flight_from','flight_to','flight_quote','quote_tolls','quote_nights','quote_hotel','quote_meals','quote_extras','quote_vat','quote_fiscal_mode','quote_invoice_details','quote_conditions']){
+ for(const name of ['quote_mode','catalog_third','quote_amount_2','car_origin_0','car_km_0','flight_from','flight_to','flight_quote','quote_tolls','quote_nights','quote_hotel','quote_meals','quote_extras','quote_vat','quote_fiscal_mode','quote_invoice_details','quote_conditions']){
   assert.match(html,new RegExp('name="'+name+'"'));
  }
  assert.equal((html.match(/name="transport"/g)||[]).length,1);
  assert.equal((html.match(/name="commission"/g)||[]).length,1);
  assert.doesNotMatch(html,/Número de presupuesto anterior/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-formacion-artistica/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-kilometraje/);
+ assert.doesNotMatch(html,/car_rate_|car_fuel_|name="quote_fuel"|Geoportal/);
+ assert.match(html,/0,16 €\/km/);
 });
 test('three services keep one total and are not passed to the incompatible bot',()=>{
  const row=saved({quote_mode:'bundle',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',catalog_third:'Sonorización',price:'1850,25',event_description:'Dos pases'});
@@ -91,7 +93,9 @@ test('wizard plan saves car estimates, flight data and hotel separately, with no
  const row=saved({quote_wizard:'1',quote_mode:'alternatives',catalog_service:'Dúo Son del Alma',catalog_second:'Sonorización',transport:'Mixto',car_count:'2',car_origin_0:'Jerez',car_km_0:'100',car_rate_0:'7',car_fuel_0:'1,60',car_origin_1:'Sevilla',car_km_1:'48',flight_from:'SVQ',flight_to:'BCN',flight_out:'2027-06-22',flight_back:'2027-06-24',event_date:'2027-06-23',flight_pax:'3',flight_quote:'420,75',lodging_artists:'2',quote_nights:'1',wizard_tech:'1'});
  const spec=api.quoteSpecRecord(row);
  assert.deepEqual(Array.from(spec.plan.artistCounts),[2,0]);
- assert.equal(spec.plan.cars[0].fuelCents,2240);assert.equal(spec.plan.cars[1].fuelCents,null);
+ assert.equal(spec.plan.carRateCentsPerKm,16);
+ assert.equal(spec.plan.cars[0].mileageCents,3200);assert.equal(spec.plan.cars[1].mileageCents,1536);
+ assert.ok(!('consumption' in spec.plan.cars[0])&&!('eurPerL' in spec.plan.cars[0]));
  assert.equal(spec.plan.flight.secondFareCents,42075);assert.equal(spec.plan.flight.pax,3);
  assert.equal(spec.plan.lodgingArtists,2);assert.equal(spec.plan.technicalCrew,1);
  assert.equal(spec.totalCents,null);assert.equal(spec.lines[0].priceCents,null);
@@ -104,10 +108,10 @@ test('wizard plan saves car estimates, flight data and hotel separately, with no
 test('step seven shows known expenses separately from the independently quoted options',()=>{
  const d=form({quote_wizard:'1',client_type:'Particular',quote_fiscal_mode:'individual_reservation',quote_mode:'alternatives',catalog_service:'Dúo Son del Alma',catalog_second:'Sonorización',quote_amount_0:'1250,50',quote_amount_1:'800',transport:'Coche',car_count:'2',car_origin_0:'Jerez',car_km_0:'100',car_rate_0:'7',car_fuel_0:'1,60',car_origin_1:'Cádiz',lodging_artists:'2',quote_hotel:'49',quote_meals:'32,50',quote_extras:'15',quote_vat:'review',client_name:'<nombre>',venue:'Lugar ficticio',event_date:'2027-06-10'});
  const spec=api.collectRequestServices(d,'presupuesto').spec,info=api.quoteCostPreview(spec);
- assert.equal(info.knownCents,11890);
- assert.ok(info.pending.includes('Combustible · vehículo 2'));
+ assert.equal(info.knownCents,12850);
+ assert.ok(info.pending.includes('Kilometraje · vehículo 2'));
  const summary=api.quoteSummary(d);
- assert.match(summary,/118,90/);assert.match(summary,/1250,50/);assert.match(summary,/800,00/);
+ assert.match(summary,/128,50/);assert.match(summary,/1250,50/);assert.match(summary,/800,00/);
  assert.doesNotMatch(summary,/2050,50|Total conjunto|<nombre>/);
  assert.match(summary,/&lt;nombre&gt;/);
  assert.match(summary,/Los precios no se suman/);
@@ -182,4 +186,15 @@ test('the chosen leaf belongs to its product and is the price key',()=>{
 test('formation is a separate polite region below the editable field',()=>{
  const html=api.renderRequest('presupuesto');
  assert.match(html,/<textarea name="event_description"[\s\S]*?<\/textarea><\/label><div class="fe-muted" data-quote-formation aria-live="polite" hidden>/);
+});
+
+test('kilometraje distingue 0 km de pendiente y redondea una vez por vehículo',()=>{
+ const data={quote_wizard:'1',catalog_service:'Dúo Son del Alma',transport:'Coche',car_count:'2',car_origin_0:'Jerez',car_origin_1:'Cádiz',car_km_0:'12,34',car_km_1:'0'};
+ const row=api.quoteSpecRecord(saved(data));
+ assert.equal(row.plan.cars[0].mileageCents,395);
+ assert.equal(row.plan.cars[1].mileageCents,0);
+ assert.equal(api.quoteCostPreview(row).knownCents,395);
+ assert.equal(api.quoteSpecRecord(saved({...data,car_km_1:''})).plan.cars[1].mileageCents,null);
+ for(const km of ['-2','3.111','9999.01','10 000','1e3'])assert.throws(()=>saved({...data,car_km_1:km}),/kilómetros/);
+ assert.equal(api.quoteCostPreview({plan:{cars:[{fuelCents:4321}]}}).knownCents,4321);
 });
