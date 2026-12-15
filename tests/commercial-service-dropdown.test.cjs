@@ -5,36 +5,82 @@ const vm=require('node:vm');
 const source=fs.readFileSync('commercial-dashboard-v2.js','utf8');
 const staff=fs.readFileSync('staff.html','utf8');
 const ctx={window:{}};
-vm.runInNewContext(source.replace('})(window);','root.check={renderRequest,collectRequestServices,formatRequest};})(window);'),ctx);
+vm.runInNewContext(source.replace('})(window);','root.check={renderRequest,collectRequestServices,formatRequest,requestNotes,quoteSpecRecord,usesLegacyQuote,renderSavedRequest};})(window);'),ctx);
 const api=ctx.window.check;
 const form=(data)=>new URLSearchParams(data);
-test('the quote form shows 14 catalog names and a custom option with no internal amounts',()=>{
+const saved=(data)=>{
+ const d=form(data),s=api.collectRequestServices(d,'presupuesto');
+ return {id:'ficticio',kind:'presupuesto',status:'draft',client_name:'Prueba',venue:'Ensayo',created_at:'2026-12-15T12:00:00Z',event_description:s.description,request_notes:api.requestNotes(d,s)};
+};
+test('quote shows three service/option slots, 14 labels, and separate logistics controls',()=>{
  const html=api.renderRequest('presupuesto');
  const first=html.match(/<select name="catalog_service" required>([\s\S]*?)<\/select>/)[1];
  assert.equal((first.match(/<option>/g)||[]).length,14);
- assert.match(first,/Cuadro de baile Suite Flamenca IV/);
- assert.match(html,/Segundo servicio \(opcional\)/);
- assert.match(first,/Otro \/ formación a medida/);
  assert.doesNotMatch(first,/€|https:\/\/|@/);
- assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-selector-servicios/);
+ for(const name of ['quote_mode','catalog_third','quote_amount_2','quote_distance_km','quote_vehicles','quote_fuel','quote_flight','quote_tolls','quote_nights','quote_hotel','quote_meals','quote_extras','quote_vat','quote_irpf','quote_invoice_details','quote_conditions']){
+  assert.match(html,new RegExp('name="'+name+'"'));
+ }
+ assert.equal((html.match(/name="transport"/g)||[]).length,1);
+ assert.equal((html.match(/name="commission"/g)||[]).length,1);
+ assert.doesNotMatch(html,/Número de presupuesto anterior/);
+ assert.match(staff,/commercial-dashboard-v2\.js\?v=20261215-modalidades/);
 });
-test('two chosen services are saved in the legacy compatible format without dropping notes',()=>{
- const data=api.collectRequestServices(form({catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',service_count:'1',event_description:'Dos pases de 30 minutos'}),'presupuesto');
- assert.equal(data.description,'Servicio 1: Dúo Son del Alma\nServicio 2: DJ para barra libre\nDetalles de formación, pases y duración: Dos pases de 30 minutos');
- assert.equal(data.count,'2');
- const legacy=api.formatRequest({kind:'presupuesto',client_name:'Ficticio',venue:'Ensayo',id:'ficticio',event_description:data.description,request_notes:'Número de servicios: '+data.count});
- assert.match(legacy,/^\/presupuesto\nNúmero de servicios: 2/);
- assert.equal(legacy.match(/Servicio 1:/g).length,1);
+test('three services keep one total and are not passed to the incompatible bot',()=>{
+ const row=saved({quote_mode:'bundle',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',catalog_third:'Sonorización',price:'1850,25',event_description:'Dos pases'});
+ const s=api.quoteSpecRecord(row);
+ assert.equal(s.totalCents,185025);
+ assert.equal(s.lines.length,3);
+ assert.equal(s.lines[0].code,'2.1');assert.equal(s.lines[2].code,'4.2');
+ assert.ok(s.lines.every(l=>l.priceCents===null));
+ assert.match(row.event_description,/Servicio 3: Sonorización/);
+ assert.equal(api.formatRequest(row),'');
+ const card=api.renderSavedRequest(row);
+ assert.match(card,/Total conjunto:/);
+ assert.doesNotMatch(card,/wa\.me|data-fe-copy/);
 });
-test('a standard selection needs no free text; custom or additional services require detail',()=>{
- assert.equal(api.collectRequestServices(form({catalog_service:'Sonorización'}),'presupuesto').description,'Servicio 1: Sonorización');
- assert.throws(()=>api.collectRequestServices(form({catalog_service:'custom'}),'presupuesto'),/forma/);
- assert.throws(()=>api.collectRequestServices(form({catalog_service:'Sonorización',service_count:'3'}),'presupuesto'),/adicionales/);
- assert.throws(()=>api.collectRequestServices(form({catalog_service:'unknown'}),'presupuesto'),/catálogo/);
- const m=api.collectRequestServices(form({catalog_service:'custom',event_description:'Guitarra y violín'}),'presupuesto');
- assert.equal(m.description,'Servicio 1: Guitarra y violín');
+test('alternatives each retain their exact amount and are never summed',()=>{
+ const row=saved({quote_mode:'alternatives',catalog_service:'Dúo Son del Alma',catalog_second:'DJ para barra libre',catalog_third:'custom',quote_detail_2:'Dúo y DJ con sonido',quote_amount_0:'1250,50',quote_amount_1:'750.09',quote_amount_2:'1500',price:'9999'});
+ const s=api.quoteSpecRecord(row);
+ assert.equal(s.totalCents,null);
+ assert.deepEqual(Array.from(s.lines,l=>l.priceCents),[125050,75009,150000]);
+ assert.match(row.event_description,/Opción 3: Dúo y DJ con sonido · Precio final:/);
+ assert.match(row.request_notes,/no se suman/);
+ assert.doesNotMatch(row.request_notes,/9999/);
+ assert.equal(api.formatRequest(row),'');
+ assert.doesNotMatch(api.renderSavedRequest(row),/Total conjunto|data-fe-copy/);
 });
-test('contract keeps its original form and notes',()=>{
- assert.doesNotMatch(api.renderRequest('contrato'),/catalog_service|catalog_second/);
+test('with two alternatives a third price is unnecessary; missing required data is rejected',()=>{
+ const base={quote_mode:'alternatives',catalog_service:'Sonorización',catalog_second:'DJ para barra libre',quote_amount_0:'350',quote_amount_1:'600'};
+ assert.equal(api.quoteSpecRecord(saved(base)).lines.length,2);
+ assert.throws(()=>saved({...base,catalog_second:''}),/segunda opción/);
+ assert.throws(()=>saved({...base,quote_amount_1:''}),/Opción 2/);
+ assert.throws(()=>saved({...base,quote_amount_1:'12.45.0'}),/Opción 2/);
+ assert.throws(()=>saved({catalog_service:'Sonorización',catalog_third:'DJ para barra libre'}),/sin saltar/);
+ assert.throws(()=>saved({...base,catalog_second:'custom'}),/formación a medida/);
+});
+test('one or two services keep the legacy message without its structured metadata',()=>{
+ for(const data of [{catalog_service:'Sonorización'},{catalog_service:'custom',quote_detail_0:'Guitarra y violín',catalog_second:'DJ para barra libre',event_description:'Dos pases'}]){
+  const row=saved(data),legacy=api.formatRequest(row);
+  assert.match(legacy,/^\/presupuesto\nNúmero de servicios: [12]/);
+  assert.doesNotMatch(legacy,/FE_QUOTE_SPEC_V1/);
+  assert.equal(legacy.match(/Servicio 1:/g).length,1);
+ }
+ const original={kind:'presupuesto',client_name:'Ficticio',venue:'Ensayo',request_notes:'Número de servicios: 1',event_description:'Dúo'};
+ assert.match(api.formatRequest(original),/Servicio 1: Dúo/);
+ assert.equal(api.formatRequest({...original,request_notes:'FE_QUOTE_SPEC_V1 corrupto'}),'');
+});
+test('logistics are stored separately and amounts are not added to quote totals',()=>{
+ const row=saved({catalog_service:'Sonorización',price:'500',quote_distance_km:'240',quote_vehicles:'2',quote_fuel:'74,05',quote_flight:'0',quote_tolls:'12,30',quote_nights:'1',quote_hotel:'49',quote_meal_count:'3',quote_meals:'32,50',quote_extras_text:'Micrófono adicional',quote_extras:'15',quote_vat:'review',quote_irpf:'review',quote_invoice_details:'Factura a organizador',quote_conditions:'Montaje previo a las 16:00'});
+ const s=api.quoteSpecRecord(row);
+ assert.equal(s.totalCents,50000);assert.equal(s.details.distance_km,240);assert.equal(s.details.vehicles,2);
+ assert.equal(s.details.fuel,7405);assert.equal(s.details.flight,0);assert.equal(s.details.meals,3250);
+ assert.equal(s.details.vat,'review');assert.equal(s.details.irpf,'review');assert.equal(s.details.invoice_details,'Factura a organizador');
+ assert.match(api.formatRequest(row),/Distancia total \(km\): 240/);
+ assert.throws(()=>saved({catalog_service:'Sonorización',quote_distance_km:'-2'}),/entero/);
+});
+test('contracts keep their legacy form and notes',()=>{
+ const html=api.renderRequest('contrato');
+ assert.doesNotMatch(html,/catalog_service|quote_mode|quote_distance_km/);
+ assert.match(html,/Número de presupuesto anterior/);
  assert.equal(api.collectRequestServices(form({event_description:'  texto previo ',service_count:'3'}),'contrato').description,'texto previo');
 });
