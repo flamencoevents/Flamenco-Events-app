@@ -149,6 +149,7 @@ const REQUEST_SERVICE_LABELS=Object.freeze([
  "Sonorización"
 ]);
 const QUOTE_SERVICE_CODES=Object.freeze({"Guitarra flamenca solista":"1.1","Dúo instrumental flamenco":"1.2","Trío instrumental flamenco":"1.3","Cuarteto instrumental flamenco":"1.4","Dúo Son del Alma":"2.1","Trío Son del Alma":"2.2","Grupo Son del Alma":"2.3","Banda Son del Alma":"2.4","Cuadro de baile Suite Flamenca I":"3.1","Cuadro de baile Suite Flamenca II":"3.2","Cuadro de baile Suite Flamenca III":"3.3","Cuadro de baile Suite Flamenca IV":"3.4","DJ para barra libre":"4.1","Sonorización":"4.2"});
+const QUOTE_FORMATION=Object.freeze({"1.1":"Guitarra flamenca","1.2":"Guitarra y un instrumento: segunda guitarra, percusión, flauta, violín o armónica","1.3":"Guitarra y dos instrumentistas","1.4":"Guitarra y tres instrumentistas","2.1":"Guitarra y voz","2.2":"Guitarra, voz y un instrumento: percusión, flauta, violín o armónica","2.3":"Guitarra, dos voces y percusión","2.4":"Guitarra, dos voces, percusión y teclado","3.1":"Guitarra, voz y una bailaora","3.2":"Guitarra, voz y dos bailaoras","3.3":"Guitarra, voz, una bailaora y percusión","3.4":"Guitarra, voz, dos bailaoras y percusión","4.1":"DJ durante cuatro horas","4.2":"Sonorización sin músicos en directo, por ubicación"});
 const QUOTE_PRODUCT_FAMILIES=Object.freeze({
  '1':'Música instrumental flamenca','2':'Son del Alma','3':'Suite Flamenca','4':'Sonorización y DJ','custom':'Formación a medida'
 });
@@ -189,7 +190,7 @@ function renderQuoteServices(){
    +'<label data-quote-subproduct="'+i+'" hidden>Subproducto<select name="'+name+'" disabled><option value="">Selecciona el subproducto</option></select></label>'
    +'<label data-fe-quote-detail="'+i+'" hidden>Detalle<input name="quote_detail_'+i+'" maxlength="220" disabled placeholder="Formación, pases u otros detalles"></label>'
    +'<label data-fe-quote-price="'+i+'" hidden>Precio final opción '+(i+1)+' (€)<input name="quote_amount_'+i+'" inputmode="decimal" maxlength="10" disabled placeholder="Ej. 1250,50"></label></div>').join('')+'</div>'
-  +'<label>Artistas, pases y duración<textarea name="event_description" maxlength="3800" placeholder="Indica los detalles comunes de la actuación."></textarea></label>';
+  +'<label>Artistas, pases y duración<textarea name="event_description" maxlength="3800" placeholder="Indica los detalles comunes de la actuación."></textarea></label><div class="fe-muted" data-quote-formation aria-live="polite" hidden><strong>Formación artística</strong><ul class="fe-quote-summary"></ul></div>';
 }
 function setQuoteControl(label,enabled,required){
  if(!label)return;label.hidden=!enabled;
@@ -548,12 +549,15 @@ function syncQuoteWizard(form){
  form.elements.quote_mode.value=options?'alternatives':'bundle';
  const chooseOptions=form.querySelector('[data-wiz-option-count]');chooseOptions.hidden=qty!==1;form.elements.wizard_options.disabled=qty!==1;
  form.querySelector('[data-fe-quote-mode-note]').textContent=options?'El cliente elegirá una sola opción. Cada una tiene su precio final.':'Los servicios seleccionados se incluyen en un único total.';
- const counts=[];
+ const counts=[],formations=[];
  QUOTE_PICKERS.forEach((key,i)=>{
   const select=form.elements[key],parent=form.elements[QUOTE_PRODUCTS[i]],visible=i<count,slot=select.closest('.fe-quote-pick');
   const family=parent.value,hasFamily=visible&&Object.hasOwn(QUOTE_PRODUCT_FAMILIES,family);
   fillQuoteVariants(select,family);
   const selected=hasFamily&&!!select.value;
+  if(selected){const composition=QUOTE_FORMATION[QUOTE_SERVICE_CODES[select.value]];
+   if(composition)formations.push((options?'Opción ':'Servicio ')+(i+1)+' · '+select.value+': '+composition);
+  }
   const base=slot.querySelector('[data-quote-base]');if(base){base.hidden=!selected;base.textContent=selected?quoteBaseLabel(QUOTE_SERVICE_CODES[select.value]):'';}
   slot.hidden=!visible;parent.disabled=!visible;parent.required=visible;select.disabled=!hasFamily;select.required=hasFamily;
   slot.querySelector('[data-quote-subproduct]').hidden=!hasFamily;
@@ -562,6 +566,12 @@ function syncQuoteWizard(form){
   setQuoteControl(form.querySelector('[data-fe-quote-price="'+i+'"]'),options&&selected,false);
   if(visible){const code=QUOTE_SERVICE_CODES[select.value];counts.push(code&&Object.hasOwn(QUOTE_ARTISTS,code)?QUOTE_ARTISTS[code]:null);}
  });
+ const formation=form.querySelector('[data-quote-formation]');
+ if(formation){
+  const list=formation.querySelector('ul');formation.hidden=formations.length===0;
+  const previous=Array.from(list.children,node=>node.textContent);
+  if(previous.length!==formations.length||previous.some((value,i)=>value!==formations[i]))list.replaceChildren(...formations.map(value=>{const li=document.createElement('li');li.textContent=value;return li;}));
+ }
  setQuoteControl(form.querySelector('[data-fe-quote-total]'),!options,false);
  syncQuoteFiscal(form);
  const tech=form.elements.wizard_tech.value,format=n=>n===null?'formación pendiente':n+' artista'+(n===1?'':'s')+(tech!==''?' · '+(n+Number(tech))+' menús staff orientativos':' · '+n+' menús, sin contar técnicos por confirmar');
