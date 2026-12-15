@@ -66,25 +66,34 @@ test('Import updates the event panel and clearing discards a pending file read',
 test('Administration puts the menu first and groups calendar and sign-out above the tabs',()=>{
  const html=fs.readFileSync('admin.html','utf8');
  assert.match(html,/<body><nav id="fe-departments"/);
- assert.match(html,/<div class="fe-admin-actions"><button[^>]*data-fe-calendar-button[^>]*>[^<]*<\/button><button type="button" id="logout">Salir<\/button><\/div><nav aria-label="Áreas de gestión"/);
+ assert.match(html,/<div class="fe-admin-actions"><button[^>]*data-fe-calendar-button[^>]*>[^<]*<\/button><button type="button" id="logout">Salir<\/button><\/div><nav(?: data-fe-shared-subnav)? aria-label="Áreas de gestión"/);
 });
 
 test('Facturación is only under Administración, which stays selected on its deep link',async()=>{
- const node=()=>({children:[],classList:{add(){},toggle(){}},attrs:{},setAttribute(k,v){this.attrs[k]=v;},replaceChildren(){this.children=[];},append(x){this.children.push(x);},addEventListener(){}});
+ const node=()=>({children:[],classList:{add(){},remove(){}},attrs:{},events:{},setAttribute(k,v){this.attrs[k]=v;},replaceChildren(){this.children=[];},append(...children){this.children.push(...children);},addEventListener(k,fn){this.events[k]=fn;}});
  const source=fs.readFileSync('departments-nav.js','utf8');
  for(const role of ['admin','sales',null]){
   const nav=node();
-  const document={getElementById:()=>nav,createElement:node};
+  const document={getElementById:()=>nav,createElement:node,addEventListener(){}};
   const location=new URL('https://panel.example/admin.html#facturacion');
   const db={auth:{getUser:async()=>({data:{user:role?{id:'example'}:null}}),onAuthStateChange(){}},
    from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{role}})})})})};
-  const window={FE_PORTAL_CONFIG:{url:'https://example.test',anonKey:'example'},supabase:{createClient:()=>db}};
+  const window={FE_PORTAL_CONFIG:{url:'https://example.test',anonKey:'example'},supabase:{createClient:()=>db},addEventListener(){}};
   vm.runInNewContext(source,{window,document,location,URL,setTimeout});
   await new Promise(resolve=>setImmediate(resolve));
   if(!role){assert.equal(nav.hidden,true);continue;}
-  const departments=nav.children[1].children[0].children;
-  assert.deepEqual(departments.map(x=>x.textContent),role==='admin'?['Administración','Marketing','Comercial','RR. HH.']:['Comercial','Marketing','RR. HH.']);
-  if(role==='admin')assert.equal(departments[0].attrs['aria-current'],'page');
+  const [main,submenu]=nav.children[1].children;
+  assert.deepEqual(main.children.map(x=>x.children[0].textContent),role==='admin'?['Administración','Marketing','Comercial','RR. HH.']:['Comercial','Marketing','RR. HH.']);
+  assert.equal(submenu.hidden,true);
+  for(const department of main.children){
+   department.events.pointerenter({pointerType:'mouse'});
+   const billing=submenu.children.find(x=>x.textContent==='Facturación');
+   if(role==='admin'&&department.children[0].textContent==='Administración'){
+    assert.equal(department.children[0].attrs['aria-current'],'page');
+    assert.equal(billing.href,'./admin.html#facturacion');
+    assert.equal(billing.attrs['aria-current'],'page');
+   }else assert.equal(billing,undefined);
+  }
  }
- assert.match(fs.readFileSync('admin.html','utf8'),/<nav aria-label="Áreas de gestión"[^>]*>[^\n]*<a href="#facturacion">Facturación<\/a>/);
+ assert.match(fs.readFileSync('admin.html','utf8'),/<nav(?: data-fe-shared-subnav)? aria-label="Áreas de gestión"[^>]*>[^\n]*<a href="#facturacion">Facturación<\/a>/);
 });
