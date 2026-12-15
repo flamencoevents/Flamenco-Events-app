@@ -38,3 +38,40 @@
 .fe-main-panel .fe-toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
 .fe-main-panel .fe-toolbar select{width:auto}
 @media(max-width:760px){.fe-main-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.fe-main-tabs button{font-size:12px;padding:8px 5px}.fe-month-calendar .fe-day{min-height:65px;padding:4px;font-size:12px}.fe-month-calendar .fe-day small{font-size:9px;max-height:60px;overflow:hidden}.fe-main-panel .fe-fields{grid-template-columns:1fr}}
+
+/* Hoja compacta solo para Nuevo presupuesto: no altera contratos ni otras fichas. */
+.fe-main-panel form[data-fe-request="presupuesto"]{
+ display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px 14px;
+ align-items:start;padding:14px 16px;
+}
+.fe-main-panel form[data-fe-request="presupuesto"]>label{grid-column:span 2}
+.fe-main-panel form[data-fe-request="presupuesto"]>label:has(select[name^="catalog_"]){grid-column:span 3}
+.fe-main-panel form[data-fe-request="presupuesto"]>label:has(textarea),
+.fe-main-panel form[data-fe-request="presupuesto"]>.fe-fields{grid-column:1/-1}
+.fe-main-panel form[data-fe-request="presupuesto"] label{
+ display:grid;gap:4px;min-width:0;margin:0;font-size:13px;font-weight:600;line-height:1.3;
+}
+.fe-main-panel form[data-fe-request="presupuesto"] :is(input,select,textarea){
+ display:block;box-sizing:border-box;width:100%;min-width:0;min-height:38px;
+ margin:0;padding:7px 9px;font-size:14px;font-weight:400;
+}
+.fe-main-panel form[data-fe-request="presupuesto"] textarea{min-height:62px;resize:vertical}
+.fe-main-panel form[data-fe-request="presupuesto"] .fe-fields{
+ grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 14px;
+}
+.fe-main-panel form[data-fe-request="presupuesto"]>button{
+ grid-column:1/-1;justify-self:start;margin:1px 0 0;
+}
+@media(max-width:720px){
+ .fe-main-panel form[data-fe-request="presupuesto"]{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px}
+ .fe-main-panel form[data-fe-request="presupuesto"]>label,
+ .fe-main-panel form[data-fe-request="presupuesto"]>label:has(select[name^="catalog_"]){grid-column:span 1}
+ .fe-main-panel form[data-fe-request="presupuesto"]>label:has(textarea){grid-column:1/-1}
+ .fe-main-panel form[data-fe-request="presupuesto"] .fe-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px}
+}
+@media(max-width:540px){
+ .fe-main-panel form[data-fe-request="presupuesto"]{grid-template-columns:minmax(0,1fr);padding:11px 12px;gap:8px}
+ .fe-main-panel form[data-fe-request="presupuesto"] .fe-fields{grid-template-columns:minmax(0,1fr);gap:8px}
+ .fe-main-panel form[data-fe-request="presupuesto"] :is(input,select,textarea){min-height:44px;font-size:16px}
+ .fe-main-panel form[data-fe-request="presupuesto"]>button{width:100%}
+}
