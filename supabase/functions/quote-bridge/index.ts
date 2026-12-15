@@ -2,6 +2,23 @@ import {route,body,database,staff,runtime,selection,accepted,scriptRead,quotatio
 import {catalogSelection,catalogPage,detailSelection,sourceDetail} from '../_shared/source-catalog.ts';
 Deno.serve(route(async request=>{
  const db=database(),actor=await staff(request,db),b=await body(request),testMode=await runtime(db);
+ if(b.operation==='commercial_driving_km'){
+  const clean=(value:unknown)=>{
+   if(typeof value!=='string'||value.length>240||/[\u0000-\u001f\u007f<>]/.test(value)||/https?:\/\//i.test(value))throw new Problem(422,'Indica un lugar de salida y destino precisos');
+   const text=value.trim().replace(/ +/g,' ');
+   if(text.length<3||text.length>200)throw new Problem(422,'Indica un lugar de salida y destino precisos');
+   return text;
+  };
+  if(Object.keys(b).some(k=>!['operation','origin','destination'].includes(k)))throw new Problem(422,'Datos de ruta no válidos');
+  const origin=clean(b.origin),destination=clean(b.destination);
+  if(origin.toLowerCase()===destination.toLowerCase())throw new Problem(422,'Distingue origen y destino, o confirma manualmente la distancia');
+  const result=await scriptRead('commercial_driving_km',{origin,destination,actor_id:actor.user.id,test_mode:testMode});
+  if(result?.status==='rate_limited')throw new Problem(429,'Demasiadas consultas de ruta. Espera un minuto o introduce la distancia');
+  if(result?.status==='unverified')throw new Problem(422,'No se ha podido confirmar la ruta. Revisa las direcciones o introduce la distancia');
+  const km=result?.km;
+  if(result?.status!=='ok'||typeof km!=='number'||!Number.isFinite(km)||km<0||km>9999||Math.round(km*100)/100!==km)throw new Problem(502,'Distancia no verificada');
+  return {km};
+ }
  if(b.operation==='source_detail'){
   const choice=detailSelection(b,testMode,actor.role);
   return sourceDetail(await scriptRead('source_detail',choice),choice);
