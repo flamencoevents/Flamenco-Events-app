@@ -42,13 +42,13 @@ test('staff entry opens the exact draft, saves the client and reopens after relo
  const row={source_key:'TEST-v1',quote_number:'TEST',revision:1,venue:'Lugar ficticio',commercial_status:'ENVIADO',is_test:false};
  const db={from(table){const q={select(){return q},in(){return q},order(){return q},limit(){return q},then(resolve){resolve({data:table==='fe_quote_followups'?[structuredClone(row)]:[]})}};return q},
  rpc(name,args){assert.equal(name,'save_commercial_quote');assert.equal(args.p_key,row.source_key);
- row.commercial_quote_decisions={decision:args.p_decision,version:args.p_version+1,client_name:args.p_client||'',snapshot:{...row,venue:'Lugar ficticio',total_payable_eur:460}};
+ row.commercial_quote_decisions={decision:args.p_decision,version:args.p_version+1,client_name:args.p_client||'',snapshot:{...row,venue:'Lugar ficticio',total_payable_eur:460,staff_menu:{artists:3,technicians:1}}};
  return {single:async()=>({data:row.commercial_quote_decisions})}}};
  const ui=window.FECommercialDashboard;ui.init(db);await ui.load({id:'staff'},'sales');
  document.querySelector('[data-fe-section="enviados"]').click();
  const select=document.querySelector('[data-quote-decision]');select.value='Confirmado';select.dispatchEvent(new window.Event('change',{bubbles:true}));
  await new Promise(setImmediate);
- const form=document.querySelector('[data-quote-draft]');assert.match(form.textContent,/460/);
+ const form=document.querySelector('[data-quote-draft]');assert.match(form.textContent,/460/);assert.match(form.textContent,/menú: 4.*3 artista.*1 técnico/);
  form.elements.client_name.value='Cliente ficticio';form.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));
  await new Promise(setImmediate);await ui.load({id:'staff'},'admin');
  assert.equal(document.querySelector('[data-quote-draft]').elements.client_name.value,'Cliente ficticio');
@@ -70,9 +70,9 @@ test('direct decision freezes issued terms with no accepted quote or event',asyn
  const db=new PGlite();
  try{
   for(const path of ['tests/commercial-decisions-fixture.sql','supabase/migrations/20261215090000_commercial_quote_decisions.sql','supabase/migrations/20261215090200_quote_draft_identity.sql'])await db.exec(fs.readFileSync(path,'utf8'));
-  await db.exec(`update fe_quote_followups set issued_terms='{"total_payable_eur":321,"deposit_payable_eur":0,"conditions":"Condición ficticia"}'; set role authenticated; set test.profile='sales'`);
+  await db.exec(`update fe_quote_followups set issued_terms='{"staff_menu":{"artists":3,"technicians":1},"total_payable_eur":321,"deposit_payable_eur":0,"conditions":"Condición ficticia"}'; set role authenticated; set test.profile='sales'`);
   const r=await db.query("select * from save_commercial_quote('TEST-v1',0,'Confirmado','Prueba','FICTICIO','Dirección ficticia')");
-  assert.equal(r.rows[0].snapshot.total_payable_eur,321);assert.equal(r.rows[0].client_document,'FICTICIO');
+  assert.equal(r.rows[0].snapshot.staff_menu.artists,3);assert.equal(r.rows[0].snapshot.total_payable_eur,321);assert.equal(r.rows[0].client_document,'FICTICIO');
   await db.exec('reset role');
   await assert.rejects(db.exec("update fe_quote_followups set issued_terms='{}'"),/inmutables/);
   assert.equal((await db.query("select * from accepted_quote_terms where version=1")).rows.length,0);

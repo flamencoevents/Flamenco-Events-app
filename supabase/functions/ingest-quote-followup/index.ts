@@ -15,6 +15,10 @@ function validate(p:any){
  if(!alerts.includes(p.reminder_status)||typeof p.is_test!=='boolean')throw Error('Invalid reminder');
  const t=p.issued_terms;
  if(t!==undefined){
+  if(t?.staff_menu!==undefined){
+   const m=t.staff_menu;
+   if(!m||Object.keys(m).length!==2||!Number.isSafeInteger(m.artists)||!Number.isSafeInteger(m.technicians)||m.artists<0||m.technicians<0||!Number.isSafeInteger(m.artists+m.technicians)||m.artists+m.technicians<1)throw Error('Invalid staffing counts');
+  }
   if(!t||!Number.isFinite(t.total_payable_eur)||!Number.isFinite(t.deposit_payable_eur)||t.deposit_payable_eur<0||t.deposit_payable_eur>t.total_payable_eur||
    !['no_vat_quote','individual_full_invoice','individual_reservation','business_full_invoice'].includes(t.billing_mode)||
    !['service','description','conditions'].every(k=>typeof t[k]==='string'&&t[k].length<=2000)||!t.tax_details||
@@ -39,9 +43,11 @@ Deno.serve(async (req:Request)=>{
   const mode=await db.from('app_runtime').select('test_mode').eq('singleton',true).single();
   if(mode.error)return reply(503,{error:'Runtime unavailable'});
   if(mode.data.test_mode===true&&!p.is_test)return reply(409,{error:'MODO PRUEBA: solo cotizaciones ficticias'});
-  const old=await db.from('fe_quote_followups').select('commercial_status,quote_number,revision,is_test,sent_at,expires_at,pdf_url').eq('source_key',p.source_key).maybeSingle();
+  const old=await db.from('fe_quote_followups').select('commercial_status,quote_number,revision,is_test,sent_at,expires_at,pdf_url,issued_terms').eq('source_key',p.source_key).maybeSingle();
   if(old.error)return reply(500,{error:'Read failed'});
   if(old.data){
+    // Preserve an already issued snapshot from before roster metadata existed on a replay.
+    if(old.data.issued_terms&&!old.data.issued_terms.staff_menu&&p.issued_terms?.staff_menu)delete p.issued_terms.staff_menu;
     if(old.data.quote_number!==p.quote_number||old.data.revision!==p.revision||old.data.is_test!==p.is_test||old.data.pdf_url!==p.pdf_url||Date.parse(old.data.sent_at)!==Date.parse(p.sent_at)||Date.parse(old.data.expires_at)!==Date.parse(p.expires_at))return reply(409,{error:'Conflicting source evidence'});
     if(old.data.commercial_status==='CERRADO'&&p.commercial_status==='ENVIADO')return reply(200,{state:'already_closed'});
     const updated=await db.from('fe_quote_followups').update(p).eq('source_key',p.source_key);
