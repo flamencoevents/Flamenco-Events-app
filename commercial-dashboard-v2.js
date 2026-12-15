@@ -540,7 +540,17 @@ async function loadQuoteRates({retry=false}={}){
  const open=el('fe-commercial-dashboard')?.querySelector('[data-quote-wizard]');
  if(open)syncQuoteWizard(open);
  try{
-  const ret=await database.functions.invoke('quote-bridge',{body:{operation:'commercial_services'}});
+  const invoke=()=>database.functions.invoke('quote-bridge',{body:{operation:'commercial_services'}});
+  let ret=await invoke();
+  if(quoteRates!==query||quoteDraftOwner!==owner)return;
+  // Apps Script can briefly reject the read while its shared lock is busy.
+  // Never retry expired sessions/permission errors or background stale forms.
+  const status=ret.error?.context?.status;
+  if(ret.error&&([422,429,502,503,504].includes(status)||ret.error.name==='FunctionsFetchError')){
+   await new Promise(resolve=>root.setTimeout(resolve,750));
+   if(quoteRates!==query||quoteDraftOwner!==owner||active!=='presupuesto'){if(quoteRates===query)query.status='idle';return;}
+   ret=await invoke();
+  }
   if(quoteRates!==query||quoteDraftOwner!==owner)return;
   if(ret.error||!Array.isArray(ret.data?.services))throw Error('Catálogo no disponible');
   const valid=new Set(Object.values(QUOTE_SERVICE_CODES));
