@@ -95,7 +95,7 @@ function create(invoke,remember){
  async function start({owner,id,row,active,onReviewing}){
   if(typeof owner!=='string'||!owner||!UUID.test(id||'')||!active())return {phase:'unavailable'};
   const previous=recover(owner,id);if(previous)return previous;
-  const source=freezeForm(row);if(!source)return {phase:'invalid_form'};
+  let source=freezeForm(row);if(!source)return {phase:'invalid_form'};
   if(!pilotForm(source))return {phase:'legacy',reason:'unsupported'};
   let capability;
   try{capability=await invoke({operation:capsOp});}catch{return {phase:'unavailable'};}
@@ -105,7 +105,10 @@ function create(invoke,remember){
   if((capability?.data?.version===1&&capability?.data?.enabled===false)||[404,422,501].includes(code))return {phase:'legacy',reason:'unavailable'};
   if(capability?.error||capability?.data?.version!==1||capability?.data?.enabled!==true)return {phase:'unavailable'};
   const pilot=capability?.data?.pilot===true;
-  if(pilot&&source.client_name!==PILOT_MARK)return {phase:'legacy',reason:'pilot_only'};
+  if(pilot){
+   if(source.client_name.toUpperCase().replace(/\s*·\s*/g,' ').replace(/\s+/g,' ').trim()!=='PRUEBA INTERNA SIN VALIDEZ COMERCIAL')return {phase:'legacy',reason:'pilot_only'};
+   source=Object.freeze({...source,client_name:PILOT_MARK});
+  }
   const concurrent=recover(owner,id);if(concurrent)return concurrent;
   if(!remember(owner,id,'review'))return {phase:'unavailable'};
   const s={owner,id,phase:'reviewing',source,...(pilot?{pilot:true}:{})};current.set(key(owner,id),s);onReviewing?.(s);

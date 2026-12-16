@@ -111,7 +111,8 @@ test('a configured internal pilot is explicit and rejects ordinary customer form
   {data:{request_id:id,state:'ready',pdf_url:url,delivery:'accepted',pilot:true}});
  const ordinary=await x.start();
  assert.equal(ordinary.reason,'pilot_only');assert.equal(x.calls.length,1);
- const r=await x.start({row:{...row,client_name:mark}});
+ const r=await x.start({row:{...row,client_name:'Prueba interna SIN VALIDEZ  COMERCIAL'}});
+ assert.equal(x.calls.at(-1).form.client_name,mark);
  assert.equal(r.phase,'review_ready');assert.equal(r.pilot,true);
  assert.equal((await x.app.confirm(owner,id,()=>true)).receipt.pilot,true);
 });
