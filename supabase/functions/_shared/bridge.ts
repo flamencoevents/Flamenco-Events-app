@@ -33,7 +33,7 @@ export function selection(b:any){if(!uuid(b.enquiry_id)||typeof b.quote_number!=
 export async function accepted(db:any,id:string,testMode:boolean){const x=await db.from('enquiries').select('id,stage,is_test,call_completed_at,approved_at,quote_sent_at').eq('id',id).single();
  if(x.error||x.data.stage!=='accepted'||!x.data.call_completed_at||!x.data.approved_at||!x.data.quote_sent_at)throw new Problem(409,'Completa llamada, autorización, envío y aceptación antes de importar');
  if(testMode&&x.data.is_test!==true)throw new Problem(409,'MODO PRUEBA: selecciona una solicitud ficticia');return x.data;}
-const scriptUrl='https://script.google.com/macros/s/AKfycbwuqhtUABn3lExsnnmnkn5f9n80xLvsL02rkvL_b373uPGr0EEyuiCViqcza9Xx9MtKgg/exec?fe_app_bridge=1';
+export const scriptUrl='https://script.google.com/macros/s/AKfycbwuqhtUABn3lExsnnmnkn5f9n80xLvsL02rkvL_b373uPGr0EEyuiCViqcza9Xx9MtKgg/exec?fe_app_bridge=1';
 export async function scriptRead(operation:string,choice:any){const {secret}=settings();const requestId=crypto.randomUUID(),timestamp=String(Math.floor(Date.now()/1000));
  const payload=JSON.stringify({operation,request_id:requestId,...choice});const envelope={kind:'fe_app_bridge',timestamp,payload,signature:await mac(secret,'request:'+timestamp+'.'+payload)};
  let target=scriptUrl,method='POST',data:BodyInit|undefined=JSON.stringify(envelope);let response:Response|undefined;let retryRemaining=1;

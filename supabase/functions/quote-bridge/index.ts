@@ -1,7 +1,21 @@
 import {route,body,database,staff,runtime,selection,accepted,scriptRead,quotation,hash,settings,mac,Problem,uuid} from '../_shared/bridge.ts';
 import {catalogSelection,catalogPage,detailSelection,sourceDetail} from '../_shared/source-catalog.ts';
+import {panelOperations,handlePanelIssue} from '../_shared/panel-issue.ts';
 Deno.serve(route(async request=>{
  const db=database(),actor=await staff(request,db),b=await body(request),testMode=await runtime(db);
+ if(panelOperations.has(b.operation))return handlePanelIssue(db,actor.user.id,b,testMode);
+ if(b.operation==='commercial_services'){
+  const source=await scriptRead('commercial_services',{test_mode:testMode});
+  if(!Array.isArray(source?.services)||source.services.length<1||source.services.length>100)throw new Problem(502,'Catálogo no disponible');
+  const codes=new Set<string>();
+  return {services:source.services.map((x:any)=>{
+   if(typeof x?.code!=='string'||!/^[1-4]\.\d{1,2}$/.test(x.code)||codes.has(x.code)||
+      typeof x.label!=='string'||!x.label.trim()||x.label.length>160||typeof x.formation!=='string'||x.formation.length>400||
+      typeof x.base_eur!=='number'||!Number.isFinite(x.base_eur)||x.base_eur<0||x.base_eur>9999999)throw new Problem(502,'Servicio de catálogo no válido');
+   codes.add(x.code);
+   return {code:x.code,label:x.label,formation:x.formation,base_eur:x.base_eur};
+  })};
+ }
  if(b.operation==='source_detail'){
   const choice=detailSelection(b,testMode,actor.role);
   return sourceDetail(await scriptRead('source_detail',choice),choice);
