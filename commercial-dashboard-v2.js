@@ -202,7 +202,7 @@ function renderQuoteServices(){
   +'<div class="fe-quote-picks">'+QUOTE_PICKERS.map((name,i)=>'<div class="fe-quote-pick"><label><span data-fe-quote-pick-label="'+i+'">Producto · servicio '+(i+1)+'</span><select name="'+QUOTE_PRODUCTS[i]+'"'+(i===0?' required':'')+'><option value="">Selecciona el producto</option>'+products+'</select></label>'
    +'<label data-quote-subproduct="'+i+'" hidden>Subproducto<select name="'+name+'" disabled><option value="">Selecciona el subproducto</option></select></label>'
    +'<label data-fe-quote-detail="'+i+'" hidden>Detalle<input name="quote_detail_'+i+'" maxlength="220" disabled placeholder="Formación, pases u otros detalles"></label>'
-   +'<label data-fe-quote-price="'+i+'" hidden>Precio final opción '+(i+1)+' (€)<input name="quote_amount_'+i+'" inputmode="decimal" maxlength="10" disabled placeholder="Ej. 1250,50"></label></div>').join('')+'</div>'
+   +'<label data-fe-quote-price="'+i+'" hidden>Importe indicado de la opción '+(i+1)+' (€; pendiente de revisión)<input name="quote_amount_'+i+'" inputmode="decimal" maxlength="10" disabled placeholder="Ej. 1250,50"></label></div>').join('')+'</div>'
   +'<label>Artistas, pases y duración<textarea name="event_description" maxlength="3800" placeholder="Indica los detalles comunes de la actuación."></textarea></label><div class="fe-muted" data-quote-formation aria-live="polite" hidden><strong>Formación artística</strong><ul class="fe-quote-summary"></ul><button type="button" class="fe-alt" data-quote-retry-rates hidden>Volver a consultar precios</button></div>';
 }
 function setQuoteControl(label,enabled,required){
@@ -384,7 +384,7 @@ function quoteFields(html){return '<div class="fe-fields">'+html+'</div>';}
 function renderQuoteWizard(){
  const markup=renderQuoteServices();
  const product=markup.slice(markup.indexOf('<div class="fe-quote-picks">')).replace(/<label data-fe-quote-price="\d"[\s\S]*?<\/label>/g,'');
- const optionPrices=QUOTE_PICKERS.map((_,i)=>'<label data-fe-quote-price="'+i+'" hidden>Precio final opción '+(i+1)+' (€)<input name="quote_amount_'+i+'" inputmode="decimal" maxlength="10" disabled placeholder="Pendiente de calcular"></label>').join('');
+ const optionPrices=QUOTE_PICKERS.map((_,i)=>'<label data-fe-quote-price="'+i+'" hidden>Importe indicado de la opción '+(i+1)+' (€; pendiente de revisión)<input name="quote_amount_'+i+'" inputmode="decimal" maxlength="10" disabled placeholder="Pendiente de calcular"></label>').join('');
  const staff='<p class="fe-muted" data-wiz-staff aria-live="polite">Selecciona los productos para estimar la formación.</p>';
  const extras=renderQuoteClientType()+'<label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label data-fe-quote-total>Precio final conjunto (€)<input name="price" inputmode="decimal" maxlength="10" placeholder="Pendiente de calcular"></label>';
  return '<div class="fe-quote-head"><a href="#inicio" data-wiz-leave>‹ Volver al Panel Comercial</a><h2>Nuevo presupuesto</h2><ol class="fe-quote-progress" aria-label="Pasos del presupuesto">'+QUOTE_STEPS.map((title,i)=>'<li data-step-marker="'+i+'"'+(i===0?' aria-current="step"':'')+'><a href="'+quoteStepLink(i)+'" data-quote-jump="'+i+'"'+(i===0?' aria-current="step"':'')+'><span>'+(i+1)+'</span>'+title+'</a></li>').join('')+'</ol></div>'
@@ -632,6 +632,7 @@ function quoteCostPreview(spec){
  (plan.cars||[]).forEach((car,i)=>{const fixed=Object.hasOwn(car,'mileageCents');add((fixed?'Kilometraje':'Combustible')+' · vehículo '+(i+1),fixed?car.mileageCents:car.fuelCents,true);});
  if(plan.flight)add('Vuelos ida y vuelta',plan.flight.secondFareCents,true);
  add('Peajes',d.tolls);add('Alojamiento',d.hotel,plan.lodgingArtists>0);
+ if(plan.lodgingArtists>0&&(!Number.isSafeInteger(d.nights)||d.nights<1))pending.push('Noches de alojamiento');
  add('Dietas',d.meals,d.meal_count>0);add('Extras',d.extras,!!d.extras_text);
  return {items,pending,knownCents:items.reduce((sum,row)=>sum+row.value,0)};
 }
@@ -681,7 +682,7 @@ function quoteEconomicBreakdown(spec,withWedding,isReceipt=false){
  function breakdown(lines,final,title){
   const {weddingCents,subCents,taxes}=quoteReviewNumbers(lines.map(l=>l.cents),costs,withWedding,billing.mode,details.vat==='review');
   const reference=taxes?.total??subCents;
-  const financialDifference=title&&Number.isSafeInteger(final)&&reference!==null
+  const financialDifference=title&&!costs.pending.length&&Number.isSafeInteger(final)&&reference!==null
     ?pair(taxes?'Diferencia entre la estimación y el importe indicado':'Diferencia entre el subtotal y el importe indicado',eur(final-reference)):'';
   const taxRows=taxes?(
     pair(taxes.reservation!==null?'Base imponible orientativa de la reserva':'Base imponible orientativa',eur(taxes.base))
@@ -697,7 +698,7 @@ function quoteEconomicBreakdown(spec,withWedding,isReceipt=false){
    +taxRows+financialDifference+(title?pair(title,money(final)):'')+'</dl>';
  }
  const pricing=spec.mode==='alternatives'
-  ?spec.lines.map((l,i)=>'<h5>Opción '+(i+1)+'</h5>'+breakdown([pricedLines[i]],l.priceCents,Number.isSafeInteger(l.priceCents)?'Precio final opción '+(i+1):null)).join('')
+  ?spec.lines.map((l,i)=>'<h5>Opción '+(i+1)+'</h5>'+breakdown([pricedLines[i]],l.priceCents,Number.isSafeInteger(l.priceCents)?'Importe indicado de la opción '+(i+1)+' (pendiente de revisión)':null)).join('')
    +'<p class="fe-muted">Los gastos comunes se muestran en cada alternativa. El cliente elige una opción. Los precios no se suman.</p>'
   :breakdown(pricedLines,isReceipt?spec.totalCents:null,isReceipt&&Number.isSafeInteger(spec.totalCents)?'Importe indicado':null);
  const baseNote='<p class="fe-muted">'+(costs.items.length?safe('Subtotal de gastos registrados: '+eur(costs.knownCents)+'. '):'')
