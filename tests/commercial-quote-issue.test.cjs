@@ -7,14 +7,19 @@ vm.runInNewContext(fs.readFileSync('commercial-quote-issue.js','utf8'),room);
 const api=room.window.FECommercialQuoteIssue;
 const id='11111111-1111-4111-8111-111111111111',owner='22222222-2222-4222-8222-222222222222';
 const ticket='review.v1.synthetic-binding';
-const row={client_name:'Prueba de interfaz',venue:'Lugar ficticio',event_date:'2027-01-03',event_description:'Servicio ficticio',request_notes:'FE_QUOTE_SPEC_V1 {}',created_by:'other-owner',private_value:'do not send'};
-const spec={mode:'bundle',lines:[{code:'1.1'},{code:'1.2'}],plan:{transport:'Coche'}};
+const spec={mode:'bundle',lines:[{code:'1.1',service:'Guitarra flamenca solista',detail:'',priceCents:null}],totalCents:null,
+ plan:{transport:'Coche',flight:null,carRateCentsPerKm:16,technicalCrew:null,lodgingArtists:null,cars:[{origin:'Salida',km:370,mileageCents:11840}]},
+ billing:{mode:'individual_reservation'},details:{}};
+const notesTail='\nNúmero de servicios: 1\nPresentación de precios: Un único total\nTipo de cliente: Particular\nModalidad fiscal: Particular · reserva con IVA\nComisión: No\nSonido: Sí\nTarima: No\nTransporte: Coche\nImporte referencia:';
+const formNotes=s=>'FE_QUOTE_SPEC_V1 '+JSON.stringify(s)+notesTail;
+const details='Servicio 1: Guitarra flamenca solista\nDetalles de formación, pases y duración: Dos pases de 30 min.';
+const row={client_name:'Prueba de interfaz',venue:'Lugar ficticio',event_date:'2027-01-03',event_description:details,request_notes:formNotes(spec),created_by:'other-owner',private_value:'do not send'};
 const url='https://drive.google.com/file/d/FictionalDriveFileId000001/view';
 function storage(){const map=new Map();return {getItem:k=>map.get(k)||null,setItem:(k,v)=>map.set(k,v),values:()=>[...map.values()]};}
 function wiring(handler,shared=storage()){
  const calls=[];
  const app=api.create(async body=>{calls.push(JSON.parse(JSON.stringify(body)));return handler(body);},(actor,uuid,phase)=>api.marker([shared],actor,uuid,phase));
- const start=(more={})=>app.start({owner,id,row,spec,active:()=>true,...more});
+ const start=(more={})=>app.start({owner,id,row,active:()=>true,...more});
  return {calls,app,start,shared};
 }
 const capabilities={data:{version:1,enabled:true}};
@@ -38,7 +43,7 @@ test('no startup/recovered calls, explicit review saves only canonical source, e
 test('unsupported formats and disabled capability return safe legacy save-only outcome; network/auth unknown cannot issue',async()=>{
  const x=wiring(()=>({data:{version:1,enabled:false}}));
  for(const candidate of [{...spec,mode:'alternatives'},{...spec,lines:[...spec.lines,{code:'1.3'}]},{...spec,plan:{transport:'Avión'}}]){
-  const result=await x.start({spec:candidate});assert.equal(result.phase,'legacy');assert.equal(result.reason,'unsupported');
+  const result=await x.start({row:{...row,request_notes:formNotes(candidate)}});assert.equal(result.phase,'legacy');assert.equal(result.reason,'unsupported');
  }
  assert.equal(x.calls.length,0);assert.equal((await x.start()).reason,'unavailable');assert.equal(x.calls.length,1);assert.deepEqual(x.shared.values(),[]);
  const old=wiring(()=>({error:{context:{status:422}}}));
@@ -82,7 +87,7 @@ test('existing staff entry loads the helper first; final wizard handler gates le
  const staff=fs.readFileSync('staff.html','utf8'),dashboard=fs.readFileSync('commercial-dashboard-v2.js','utf8');
  assert.match(staff,/commercial-quote-issue\.js\?v=[^"]+".*commercial-dashboard-v2\.js/);
  assert.match(dashboard,/host\.addEventListener\('click',handleQuoteIssueClick\)/);
- assert.match(dashboard,/await startQuoteIssue\(form,record,services\.spec\);if\(issue\.phase!=='legacy'\)return;[\s\S]*?persistQuoteRequest\(record,wizard\)/);
+ assert.match(dashboard,/await startQuoteIssue\(form,record\);if\(issue\.phase!=='legacy'\)return;[\s\S]*?persistQuoteRequest\(record,wizard\)/);
  assert.match(dashboard,/No se ha generado ni enviado ningún PDF/);
  const passive=dashboard.slice(dashboard.indexOf('function render(){'),dashboard.indexOf('let quoteIssueController'));
  assert.match(passive,/restoreQuoteDraft\(open\);drawQuoteIssue\(open\)/);
@@ -93,9 +98,9 @@ test('ordinary wizard notes ending with an unfilled price are canonically trimme
  const x=wiring(({operation})=>operation==='commercial_issue_capabilities'?capabilities:reviewed);
  const invalid=await x.start({row:{...row,event_description:'á'.repeat(4500)}});
  assert.equal(invalid.phase,'invalid_form');assert.equal(x.calls.length,0);assert.deepEqual(x.shared.values(),[]);
- const padded={...row,request_notes:'FE_QUOTE_SPEC_V1 {}\nTransporte: Coche\nImporte referencia: ',event_description:' Servicio ficticio '};
+ const padded={...row,request_notes:row.request_notes+' ',event_description:' '+row.event_description+' '};
  assert.equal((await x.start({row:padded})).phase,'review_ready');
- assert.equal(x.calls[1].form.event_description,'Servicio ficticio');
- assert.equal(x.calls[1].form.request_notes,'FE_QUOTE_SPEC_V1 {}\nTransporte: Coche\nImporte referencia:');
+ assert.equal(x.calls[1].form.event_description,row.event_description);
+ assert.equal(x.calls[1].form.request_notes,row.request_notes);
  assert.equal(padded.request_notes.endsWith(' '),true);
 });
