@@ -147,7 +147,27 @@ function create(invoke,remember){
   }catch{s.phase='status_failed';}
   return s;
  }
- return {start,confirm,readStatus,recover,forget,find};
+ function canRetryReview(owner,id){
+  const s=find(owner,id);
+  return !!s&&remember(owner,id)==='review'&&['review_failed','status_only','status_failed','result'].includes(s.phase)&&
+    !s.receipt?.url&&s.receipt?.delivery!=='accepted';
+ }
+ async function retryReview({owner,id,row,active}){
+  const s=find(owner,id);
+  if(!s||!canRetryReview(owner,id)||!active())return s;
+  const source=freezeForm(s.source||row);
+  if(!source||!pilotForm(source)||source.client_name.toUpperCase().replace(/\s*·\s*/g,' ').replace(/\s+/g,' ').trim()!=='PRUEBA INTERNA SIN VALIDEZ COMERCIAL')return s;
+  s.source=Object.freeze({...source,client_name:PILOT_MARK});
+  s.pilot=true;s.phase='reviewing';delete s.receipt;
+  try{
+   const reply=await invoke({operation:reviewOp,request_id:id,form:s.source});
+   const parsed=!reply?.error&&parseReview(reply?.data,id);
+   if(!parsed?.pilot||remember(owner,id)!=='review'||!active()){s.phase='review_failed';return s;}
+   s.quote=parsed;s.phase='review_ready';
+  }catch{s.phase='review_failed';}
+  return s;
+ }
+ return {start,confirm,readStatus,recover,forget,find,canRetryReview,retryReview};
 }
 root.FECommercialQuoteIssue={create,pilotForm,freezeForm,parseReview,receipt,marker};
 })(window);
