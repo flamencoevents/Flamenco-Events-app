@@ -16,7 +16,9 @@ function pilotForm(row){
  const notes=row.request_notes.split('\n');
  if(!notes[0].startsWith(prefix)||notes.slice(1).some(l=>l.startsWith(prefix)))return false;
  let spec;try{spec=JSON.parse(notes[0].slice(prefix.length));}catch{return false;}
- const line=spec?.lines?.[0],name=line?.code==='1.1'?'Guitarra flamenca solista':line?.code==='2.1'?'Dúo Son del Alma':'';
+ const line=spec?.lines?.[0], services={"1.1":"Guitarra flamenca solista","1.2":"Dúo instrumental flamenco","1.3":"Trío instrumental flamenco","1.4":"Cuarteto instrumental flamenco","2.1":"Dúo Son del Alma","2.2":"Trío Son del Alma","2.3":"Grupo Son del Alma","2.4":"Banda Son del Alma","3.1":"Cuadro de baile Suite Flamenca I","3.2":"Cuadro de baile Suite Flamenca II","3.3":"Cuadro de baile Suite Flamenca III","3.4":"Cuadro de baile Suite Flamenca IV"};
+ const name=Object.prototype.hasOwnProperty.call(services,line?.code)?services[line.code]:'';
+ const stage=typeof line?.code==='string'&&/^3\.[1-4]$/.test(line.code)?'Sí':'No';
  const plan=spec?.plan,d=spec?.details;
  if(spec?.mode!=='bundle'||!Array.isArray(spec.lines)||spec.lines.length!==1||!name||line.service!==name||
     line.detail!==''||line.priceCents!==null||spec.totalCents!==null||spec.billing?.mode!=='individual_reservation'||
@@ -38,7 +40,7 @@ function pilotForm(row){
  if(notes[1]!=='Número de servicios: 1'||notes[2]!=='Presentación de precios: Un único total'||
     notes[3]!=='Tipo de cliente: Particular'||notes[4]!=='Modalidad fiscal: Particular · reserva con IVA'||
     !['Comisión: No','Comisión: Sí · 10%'].includes(notes[5])||
-    notes[6]!=='Sonido: Sí'||notes[7]!=='Tarima: No'||notes[8]!=='Transporte: Coche'||
+    notes[6]!=='Sonido: Sí'||notes[7]!=='Tarima: '+stage||notes[8]!=='Transporte: Coche'||
     notes[9]?.trimEnd()!=='Importe referencia:'||
     notes.slice(10).some(l=>!/^(?:Peajes \(€\)|Noches de hotel|Alojamiento \(€\)|Número de dietas|Dietas \(€\)):\s+[^\r\n]+$/.test(l)))
   return false;

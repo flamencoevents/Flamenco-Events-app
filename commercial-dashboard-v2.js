@@ -386,7 +386,7 @@ function renderQuoteWizard(){
  const product=markup.slice(markup.indexOf('<div class="fe-quote-picks">')).replace(/<label data-fe-quote-price="\d"[\s\S]*?<\/label>/g,'');
  const optionPrices=QUOTE_PICKERS.map((_,i)=>'<label data-fe-quote-price="'+i+'" hidden>Importe indicado de la opción '+(i+1)+' (€; pendiente de revisión)<input name="quote_amount_'+i+'" inputmode="decimal" maxlength="10" disabled placeholder="Pendiente de calcular"></label>').join('');
  const staff='<p class="fe-muted" data-wiz-staff aria-live="polite">Selecciona los productos para estimar la formación.</p>';
- const extras=renderQuoteClientType()+'<label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label data-fe-quote-total>Precio final conjunto (€)<input name="price" inputmode="decimal" maxlength="10" placeholder="Pendiente de calcular"></label>';
+ const extras=renderQuoteClientType()+'<label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select><small>Suite Flamenca: la tarifa incluye la tarima.</small></label><label data-fe-quote-total>Precio final conjunto (€)<input name="price" inputmode="decimal" maxlength="10" placeholder="Pendiente de calcular"></label>';
  return '<div class="fe-quote-head"><a href="#inicio" data-wiz-leave>‹ Volver al Panel Comercial</a><h2>Nuevo presupuesto</h2><ol class="fe-quote-progress" aria-label="Pasos del presupuesto">'+QUOTE_STEPS.map((title,i)=>'<li data-step-marker="'+i+'"'+(i===0?' aria-current="step"':'')+'><a href="'+quoteStepLink(i)+'" data-quote-jump="'+i+'"'+(i===0?' aria-current="step"':'')+'><span>'+(i+1)+'</span>'+title+'</a></li>').join('')+'</ol></div>'
  +'<form class="fe-card" data-fe-request="presupuesto" data-quote-wizard data-step="0" novalidate><input type="hidden" name="quote_mode" value="bundle"><input type="hidden" name="quote_wizard" value="1"><p class="fe-pilot-actions"><button type="button" class="fe-alt" data-wiz-load-pilot hidden>Cargar datos de prueba</button></p>'
  +quoteStep(0,quoteFields('<label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Fecha del evento<input type="date" name="event_date" required></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Localidad o recinto"></label>'))
@@ -765,6 +765,12 @@ function validateQuoteStep(form,i){
    if(i===5)collectRequestServices(new FormData(form),'presupuesto');
   }
   if(i===4){
+   const d=new FormData(form), services=collectRequestServices(d,'presupuesto',true);
+   if(services.spec?.mode==='bundle'&&services.spec.lines.length===1&&/^3\.[1-4]$/.test(services.spec.lines[0].code)&&
+      (d.get('sound')!=='Sí'||d.get('stage')!=='Sí')){
+    failQuoteStep(form,'Suite Flamenca incluye sonido y tarima en la tarifa de catálogo. Selecciona Sí en ambos para generar el presupuesto. Una configuración distinta necesita revisión.');
+    return false;
+   }
    for(const name of ['price','quote_amount_0','quote_amount_1','quote_amount_2']){
     const field=form.elements[name];if(!field.matches(':disabled')&&field.value.trim())parseQuoteAmount(field.value);
    }

@@ -49,3 +49,15 @@ test('a concurrent final confirmation on another tab preempts review recovery',a
  marker='issued';approve({data:{request_id:id,pilot:true,currency:'EUR',reviewed_total_cents:90000,confirmation_ticket:'signed.ticket.123456789'}});
  assert.equal((await review).phase,'review_failed');assert.equal(x.canRetryReview(owner,id),false);
 });
+test('standard formations accept only sound and their included stage configuration',()=>{
+ const codes={"1.1":"Guitarra flamenca solista","1.2":"Dúo instrumental flamenco","1.3":"Trío instrumental flamenco","1.4":"Cuarteto instrumental flamenco","2.1":"Dúo Son del Alma","2.2":"Trío Son del Alma","2.3":"Grupo Son del Alma","2.4":"Banda Son del Alma","3.1":"Cuadro de baile Suite Flamenca I","3.2":"Cuadro de baile Suite Flamenca II","3.3":"Cuadro de baile Suite Flamenca III","3.4":"Cuadro de baile Suite Flamenca IV"};
+ for(const [code,service] of Object.entries(codes)){
+  const stage=code.startsWith('3.')?'Sí':'No';
+  const next={...spec,lines:[{code,service,detail:'',priceCents:null}]};
+  const lines=row.request_notes.split('\n');lines[0]='FE_QUOTE_SPEC_V1 '+JSON.stringify(next);lines[7]='Tarima: '+stage;
+  const f={...row,event_description:row.event_description.replace(spec.lines[0].service,service),request_notes:lines.join('\n')};
+  assert.equal(api.pilotForm(f),true,code);
+  assert.equal(api.pilotForm({...f,request_notes:f.request_notes.replace('Tarima: '+stage,'Tarima: '+(stage==='Sí'?'No':'Sí'))}),false,code);
+  assert.equal(api.pilotForm({...f,request_notes:f.request_notes.replace('Sonido: Sí','Sonido: No')}),false,code);
+ }
+});
