@@ -130,11 +130,36 @@ function safeReceipt(data:any,key:string){
  return {request_id:key,state,...(file?{pdf_url:'https://drive.google.com/file/d/'+file+'/view'}:{}),delivery:accepted?'accepted':uncertain?'uncertain':'not_started'};
 }
 
+export function exactScopedRealChoice(choice:any,permit:any,now=Date.now()){
+ const expected=['draft_id','expires_at','folder_id','group_id','number_floor','release_id','request_id','review_hash','staff_id','total_cents'].join(',');
+ if(!choice||choice.test_mode!==false||choice.confirm_action!=='issue'||choice.internal_delivery_allowed!==true||
+    choice.pilot_permit!==undefined||choice.real_release!==undefined||
+    typeof choice.snapshot?.client_name!=='string'||/^PRUEBA INTERNA/i.test(choice.snapshot.client_name.trim())||
+    !permit||Object.keys(permit).sort().join(',')!==expected||
+    ![permit.release_id,permit.staff_id,permit.request_id,permit.draft_id].every(uuid)||
+    permit.staff_id!==choice.staff_id||permit.draft_id!==choice.draft_id||permit.review_hash!==choice.review_hash||
+    permit.total_cents!==choice.approved_total_cents||!price(permit.total_cents)||!digest(permit.review_hash)||
+    !ID.test(permit.folder_id||'')||!GROUP.test(permit.group_id||'')||
+    typeof permit.expires_at!=='string'||!(Date.parse(permit.expires_at)>now&&Date.parse(permit.expires_at)<=now+600000))
+  throw new Problem(409,'No hay un permiso real exacto para esta revisión');
+ const floor=permit.number_floor;
+ if(!floor||Object.keys(floor).sort().join(',')!=='correlativo,year'||!/^\d{2}$/.test(floor.year)||
+    !Number.isSafeInteger(floor.correlativo)||floor.correlativo<0||floor.correlativo>99998)
+  throw new Problem(409,'La numeración comercial no se pudo verificar');
+ return {...choice,real_release:permit};
+}
+
 export async function signedPanelIssueOnce(operation:string,choice:any,requestId:string){
  const test=operation==='commercial_issue_pilot_confirmed';
- if(!uuid(requestId)||!['commercial_issue_confirmed','commercial_issue_pilot_confirmed'].includes(operation)||
-    (test?(choice.test_mode!==true||!choice.pilot_permit):(choice.test_mode===true||!!choice.pilot_permit)))
+ const scoped=operation==='commercial_issue_scoped_real_confirmed';
+ if(!uuid(requestId)||!['commercial_issue_confirmed','commercial_issue_pilot_confirmed','commercial_issue_scoped_real_confirmed'].includes(operation)||
+    (test?(choice.test_mode!==true||!choice.pilot_permit):(choice.test_mode===true||!!choice.pilot_permit))||
+    (scoped?choice.real_release?.request_id!==requestId:choice.real_release!==undefined))
   throw new Error('Unsupported write');
+ if(scoped){
+  const {real_release,...wire}=choice;
+  exactScopedRealChoice(wire,real_release);
+ }
  const {secret}=settings(),timestamp=String(nowSeconds());
  const payload=JSON.stringify({...choice,operation,request_id:requestId});
  const envelope=JSON.stringify({kind:'fe_app_bridge',timestamp,payload,signature:await mac(secret,'request:'+timestamp+'.'+payload)});
@@ -161,41 +186,84 @@ export async function signedPanelIssueOnce(operation:string,choice:any,requestId
  return decoded.data;
 }
 
+async function realReleaseOffer(db:any,staffId:string,key:string){
+ const r=await db.rpc('panel_real_release_offer',{p_staff:staffId,p_request:key});
+ if(r.error)throw new Problem(503,'No se pudo consultar la autorización real');
+ return r.data??null;
+}
+async function scopedRealReviewEnabled(db:any,staffId:string,testMode:unknown){
+ if(testMode!==true||!uuid(staffId))return false;
+ const r=await db.rpc('panel_real_review_enabled',{p_staff:staffId});
+ if(r.error)throw new Problem(503,'No se pudo consultar la ventana de revisión comercial');
+ return r.data===true;
+}
+function realReleaseMatches(offer:any,current:any){
+ return !!offer?.approved&&uuid(offer.release_id)&&offer.draft_id===current?.draft_id&&
+  offer.review_hash===current?.review_hash&&offer.total_cents===current?.reviewed_total_cents;
+}
+
 export const panelOperations=new Set(['commercial_issue_capabilities','commercial_issue_review','commercial_issue_quote','commercial_issue_status']);
 
 export async function handlePanelIssue(db:any,staffId:string,body:any,testMode:unknown){
  const production=testMode===false&&Deno.env.get('FE_PANEL_ISSUE_ENABLED')==='true';
- const pilot=await pilotConfig(db,staffId,testMode),op=body.operation;
- if(op==='commercial_issue_capabilities')return {enabled:production||pilot?.active===true,version:1,...(pilot?.active?{pilot:true}:{})};
- if(!production&&!pilot?.active&&!(pilot&&op==='commercial_issue_status'))throw new Problem(409,'La generación y la copia interna aún no están activadas para este entorno');
+ const op=body.operation;
+ const scoped=await scopedRealReviewEnabled(db,staffId,testMode);
+ const pilot=scoped?null:await pilotConfig(db,staffId,testMode);
+ if(op==='commercial_issue_capabilities')return {enabled:production||scoped||pilot?.active===true,version:1,...(pilot?.active?{pilot:true}:{}),...(scoped?{scoped_real:true}:{})};
  if(!uuid(body.request_id)||!uuid(staffId))throw new Problem(422,'Solicitud de emisión no válida');
  const key=body.request_id;
+ const previousReal=op==='commercial_issue_status'&&testMode===true&&!production&&!scoped?
+  await realReleaseOffer(db,staffId,key):null;
+ if(!production&&!scoped&&!pilot?.active&&!(op==='commercial_issue_status'&&(pilot||previousReal?.consumed)))
+  throw new Problem(409,'La generación y la copia interna aún no están activadas para este entorno');
  if(op==='commercial_issue_review'){
   const form=normalizePanelForm(body.form);
   if(pilot&&form.client_name!==PILOT_MARK)throw new Problem(422,'Este entorno solo admite una prueba interna identificada como «'+PILOT_MARK+'».');
+  if(scoped&&/^PRUEBA INTERNA/i.test(form.client_name))throw new Problem(422,'Los datos de prueba no pueden consumir una autorización real.');
   const placeholder='00000000-0000-4000-8000-000000000001';
   makeIssueChoice(staffId,placeholder,'0'.repeat(64),999999999,{...form,id:placeholder,kind:'presupuesto',created_by:staffId,created_at:'2026-12-15T00:00:00.000000+00:00'});
   const draft=await command(db,staffId,key,'prepare',{form});
   if(!draft||!['prepared','reviewed'].includes(draft.state)||!uuid(draft.draft_id))throw new Problem(409,'La solicitud ya está en emisión o revisión');
   makeIssueChoice(staffId,draft.draft_id,'0'.repeat(64),999999999,draft.snapshot);
-  const review=await scriptRead('commercial_issue_review',{test_mode:!!pilot,staff_id:staffId,draft_id:draft.draft_id,snapshot:draft.snapshot});
+  const review=await scriptRead('commercial_issue_review',{test_mode:!!pilot||scoped,staff_id:staffId,draft_id:draft.draft_id,snapshot:draft.snapshot});
   if(!price(review?.approved_total_cents)||!digest(review?.review_hash))throw new Problem(409,'No se obtuvo una valoración comercial verificada');
   const ex=nowSeconds()+300;
   const stored=await command(db,staffId,key,'review',{approved_total_cents:review.approved_total_cents,review_hash:review.review_hash,expires_at:ex});
   if(!stored)throw new Problem(409,'La solicitud cambió; vuelve a revisar');
   if(pilot&&!await pilotOffer(db,pilot,'prepare',staffId,key,stored))
    throw new Problem(409,'La única prueba interna disponible ya está vinculada o ha caducado');
-  return {request_id:key,reviewed_total_cents:review.approved_total_cents,confirmation_ticket:await makeTicket(staffId,key,review.approved_total_cents,review.review_hash,ex),currency:'EUR',...(pilot?{pilot:true}:{})};
+  if(scoped){
+   const r=await db.rpc('panel_prepare_real_release',{p_staff:staffId,p_request:key,p_draft:stored.draft_id,
+    p_review:review.review_hash,p_total:review.approved_total_cents});
+   if(r.error)throw new Problem(503,'No se pudo preparar la única autorización real');
+   const offer=r.data;
+   if(!realReleaseMatches(offer,stored)||offer.consumed||Date.parse(offer.expires_at)<=Date.now())
+    return {request_id:key,reviewed_total_cents:review.approved_total_cents,awaiting_release:true,scoped_real:true,currency:'EUR'};
+  }
+  return {request_id:key,reviewed_total_cents:review.approved_total_cents,confirmation_ticket:await makeTicket(staffId,key,review.approved_total_cents,review.review_hash,ex),currency:'EUR',
+   ...(pilot?{pilot:true}:{}),...(scoped?{scoped_real:true}:{})};
  }
  const current=await command(db,staffId,key,'read');
  if(!current)throw new Problem(404,'No se encontró una solicitud propia');
  if(op==='commercial_issue_status'){
   const none={request_id:key,state:current.state==='issuing'?'pending':'review',delivery:current.state==='issuing'?'uncertain':'not_started'};
-  if(!['issuing','pending','review'].includes(current.state)||!current.review_hash)return current.receipt??none;
+  // A registered PDF can be ready before the independent WhatsApp copy.
+  // Read only from the original signed operation; this never resumes a write.
+  const awaitingCopy=current.state==='ready'&&current.receipt?.delivery!=='accepted';
+  if((!['issuing','pending','review'].includes(current.state)&&!awaitingCopy)||!current.review_hash)return current.receipt??none;
   try {
-   if(pilot&&!((await pilotOffer(db,pilot,'read',staffId,key,current))?.consumed))return current.receipt??none;
-   const read=await scriptRead(pilot?'commercial_issue_pilot_status':'commercial_issue_status',{test_mode:!!pilot,staff_id:staffId,draft_id:current.draft_id,review_hash:current.review_hash});
-   return read?{...safeReceipt(read,key),...(pilot?{pilot:true}:{})}:current.receipt??none;
+   const real=previousReal??(scoped?await realReleaseOffer(db,staffId,key):null);
+   if((scoped||previousReal)&&!realReleaseMatches(real,current))return current.receipt??none;
+   if(real&&!real.consumed)return current.receipt??none;
+   if(!real&&pilot&&!((await pilotOffer(db,pilot,'read',staffId,key,current))?.consumed))return current.receipt??none;
+   const read=await scriptRead(real?'commercial_issue_scoped_real_status':pilot?'commercial_issue_pilot_status':'commercial_issue_status',
+    {test_mode:!real&&!!pilot,staff_id:staffId,draft_id:current.draft_id,review_hash:current.review_hash});
+   if(!read)return current.receipt??none;
+   const latest=safeReceipt(read,key);
+   if(awaitingCopy&&current.receipt?.pdf_url){
+    if(latest.pdf_url!==current.receipt.pdf_url)return current.receipt;
+   }
+   return {...latest,...(pilot?{pilot:true}:{})};
   }catch{return current.receipt??none;}
  }
  if(body.authorize!==true||body.authorize_internal_copy!==true)throw new Problem(422,'Confirma la generación y la copia interna');
@@ -215,13 +283,22 @@ export async function handlePanelIssue(db:any,staffId:string,body:any,testMode:u
   const granted=r?.data;
   if(r.error||!granted||granted.permit_id!==pin.permit_id||granted.folder_id!==pin.folder_id||granted.group_id!==pin.group_id||
      Date.parse(granted.expires_at)!==Date.parse(pin.expires_at))throw new Problem(409,'No se confirmó el permiso de prueba interna');
+ }else if(scoped){
+  const permit=await realReleaseOffer(db,staffId,key);
+  if(!realReleaseMatches(permit,current)||permit.consumed||Date.parse(permit.expires_at)<=Date.now())
+   throw new Problem(409,'Solo se puede generar el presupuesto real autorizado.');
+  const r=await db.rpc('consume_panel_real_release',{p_release:permit.release_id,p_staff:staffId,p_request:key,p_draft:current.draft_id,
+   p_review:current.review_hash,p_total:current.reviewed_total_cents,p_authorized:true,p_internal_copy_only:true});
+  if(r.error||!r.data||r.data.release_id!==permit.release_id||r.data.request_id!==key)
+   throw new Problem(409,'No se confirmó la autorización única; no se solicitó el PDF.');
+  choice=exactScopedRealChoice(choice,r.data);
  }else{
   const claim=await command(db,staffId,key,'claim',{review_hash:current.review_hash,approved_total_cents:body.reviewed_total_cents});
   if(!claim)throw new Problem(409,'La solicitud ya ha iniciado la emisión; consulta su estado');
  }
  let receipt;
  try{
-  receipt=safeReceipt(await signedPanelIssueOnce(pilot?'commercial_issue_pilot_confirmed':'commercial_issue_confirmed',choice,key),key);
+  receipt=safeReceipt(await signedPanelIssueOnce(scoped?'commercial_issue_scoped_real_confirmed':pilot?'commercial_issue_pilot_confirmed':'commercial_issue_confirmed',choice,key),key);
  }catch{receipt={request_id:key,state:'review',delivery:'uncertain'};}
  if(pilot)receipt={...receipt,pilot:true};
  await command(db,staffId,key,'finish',{state:receipt.state,receipt});

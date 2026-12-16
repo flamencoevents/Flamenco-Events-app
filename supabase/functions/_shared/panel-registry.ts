@@ -10,18 +10,20 @@ const officialKeys=['cmd','staff_id','draft_id','request_id','review_hash','tota
 
 export async function signedRegistryCallback(
  request:Request,
- pin:{enabled:boolean;folderId:string;secret:string;pilotGroup?:string},
+ pin:{enabled:boolean;folderId:string;secret:string;pilotGroup?:string;scopedReal?:boolean},
  open:()=>{db:any;testMode:()=>Promise<unknown>},
  now:()=>number=Date.now,
  loadPilotPins?:()=>Promise<{folderId:string;groupId:string}|null>,
 ){
  const pilot=typeof pin.pilotGroup==='string'||!!loadPilotPins;
- const keys=(pilot?[...officialKeys,'permit_id','group_id']:officialKeys).slice().sort().join(',');
- const reqPrefix=pilot?'fe-panel-pilot-pdf-registry-v1.request:':requestDomain;
- const replyPrefix=pilot?'fe-panel-pilot-pdf-registry-v1.response:':replyDomain;
+ const scoped=pin.scopedReal===true;
+ if(scoped&&pilot)throw new Problem(503,'Registro real acotado no configurado');
+ const keys=(pilot?[...officialKeys,'permit_id','group_id']:scoped?[...officialKeys,'real_release_id','group_id']:officialKeys).slice().sort().join(',');
+ const reqPrefix=pilot?'fe-panel-pilot-pdf-registry-v1.request:':scoped?'fe-panel-scoped-real-pdf-registry-v1.request:':requestDomain;
+ const replyPrefix=pilot?'fe-panel-pilot-pdf-registry-v1.response:':scoped?'fe-panel-scoped-real-pdf-registry-v1.response:':replyDomain;
  if(pilot&&!loadPilotPins&&!/^[0-9]+(?:-[0-9]+)?@g[.]us$/.test(pin.pilotGroup!))throw new Problem(503,'Registro de pruebas no configurado');
  if(request.method!=='POST')throw new Problem(405,'Método no admitido');
- if(!pin.enabled||(!loadPilotPins&&!driveId.test(pin.folderId))||pin.secret.length<32)throw new Problem(503,'Registro no activado');
+ if(!pin.enabled||(!scoped&&!loadPilotPins&&!driveId.test(pin.folderId))||pin.secret.length<32)throw new Problem(503,'Registro no activado');
  const time=request.headers.get('x-fe-timestamp')||'',signature=request.headers.get('x-fe-signature')||'';
  if(!stamp.test(time)||Math.abs(Math.floor(now()/1000)-Number(time))>90||!hex.test(signature))
   throw new Problem(401,'Firma de registro no válida');
@@ -50,8 +52,9 @@ export async function signedRegistryCallback(
  let b:any;try{b=JSON.parse(raw);}catch{throw new Problem(400,'JSON no válido');}
  const created=typeof b?.created_at==='string'?Date.parse(b.created_at):NaN;
  if(!b||Array.isArray(b)||Object.keys(b).sort().join(',')!==keys||
-    !['register','read'].includes(b.cmd)||b.test_mode!==pilot||b.folder_id!==folder||
+    !['register','read'].includes(b.cmd)||b.test_mode!==pilot||(!scoped&&b.folder_id!==folder)||
     (pilot&&(!uuid(b.permit_id)||b.group_id!==group))||
+    (scoped&&(!uuid(b.real_release_id)||!driveId.test(b.folder_id)||!/^[0-9]+(?:-[0-9]+)?@g[.]us$/.test(b.group_id)))||
     ![b.staff_id,b.draft_id,b.request_id].every(x=>typeof x==='string'&&uuid(x)&&x===x.toLowerCase())||
     typeof b.review_hash!=='string'||!hex.test(b.review_hash)||typeof b.sha256!=='string'||!hex.test(b.sha256)||
     !Number.isSafeInteger(b.total_cents)||b.total_cents<1||b.total_cents>999999999||
@@ -60,11 +63,13 @@ export async function signedRegistryCallback(
     !Number.isFinite(created)||created>now()||new Date(created).toISOString()!==b.created_at)
   throw new Problem(422,'Prueba de PDF no válida');
  const {db,testMode}=open();
- if(await testMode()!==pilot)throw new Problem(409,'Registro bloqueado en modo prueba');
+ if(await testMode()!==(pilot||scoped))throw new Problem(409,'Registro bloqueado en modo prueba');
  const bound={p_cmd:b.cmd,p_staff:b.staff_id,p_draft:b.draft_id,p_request:b.request_id,p_review:b.review_hash,
   p_total:b.total_cents,p_file:b.file_id,p_sha:b.sha256,p_created:b.created_at};
  const {data,error}=pilot?await db.rpc('panel_quote_pilot_pdf_receipt',{
   ...bound,p_permit:b.permit_id,p_folder:b.folder_id,p_group:b.group_id,p_test_number:b.quote_number,
+ }):scoped?await db.rpc('panel_real_release_registry',{...bound,p_number:b.quote_number,
+  p_release:b.real_release_id,p_folder:b.folder_id,p_group:b.group_id,
  }):await db.rpc('panel_pdf_registry',{...bound,p_number:b.quote_number});
  if(error)throw new Problem(409,'El registro no ha confirmado la prueba de PDF');
  let receipt=null;
