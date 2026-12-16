@@ -1,0 +1,7 @@
+# Aviso interno de caducidad: borrador
+
+Después de la migración de seguimiento de PDF, este endpoint identifica únicamente presupuestos reales originados en el nuevo flujo, ya enviados al cliente, sin contrato solicitado. La base define y vuelve a comprobar los 15 días naturales desde la fecha real del PDF en Europe/Madrid. El endpoint no procesa filas históricas ni comunica datos del cliente: el texto solo incluye número y revisión.
+
+Sin despliegue, activación ni disparador. Antes de conectarlo al programador existente, validar que la función dedicada autentica las peticiones del programador por HMAC (no desactivar JWT en otros endpoints), que el modo global y el interruptor de esta función se respetan y que la instancia GREEN y el ID del grupo se verifican bajo la cuenta corporativa. Proporcionar configuración mediante secretos, no desde el navegador. Read-back de nombre exacto: «PRES Y CONT AUTOM». El proceso antiguo de correo no se cambia y el nuevo calendario no debe adoptar su cola.
+
+Una vez activado, una petición POST firmará 'fe-panel-expiry-scheduler-v1:' + segundos Unix en x-fe-signature, con x-fe-timestamp, mediante un secreto propio. Limita la consulta a 8 pendientes por ejecución. Un segundo chequeo de estado precede inmediatamente al único POST a GREEN. Una confirmación del proveedor se registra como aceptada, no como entregada. Una respuesta ambigua, fallo al registrar o carrera posterior al inicio del POST requiere conciliación manual, nunca reintento automático. No ejecutar a modo de prueba con clientes o grupos reales.
