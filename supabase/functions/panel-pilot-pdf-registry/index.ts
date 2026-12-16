@@ -1,11 +1,11 @@
 import {database,route,runtime,settings} from '../_shared/bridge.ts';
 import {signedRegistryCallback} from '../_shared/panel-registry.ts';
 
-// Runtime and independent feature gate fail closed. Native HMAC proves a
-// verified private Drive PDF for one already consumed internal permit.
+// Read-only pin lookup happens only after the native HMAC is verified.
 Deno.serve(route(request=>signedRegistryCallback(request,{
- enabled:Deno.env.get('FE_PANEL_PILOT_ENABLED')==='true',
- folderId:Deno.env.get('FE_PANEL_DRIVE_FOLDER_ID')||'',
- pilotGroup:Deno.env.get('FE_PANEL_WHATSAPP_GROUP_ID')||'',
- secret:settings().secret,
-},()=>{const db=database();return {db,testMode:()=>runtime(db)};})));
+ enabled:true,folderId:'',secret:settings().secret,
+},()=>{const db=database();return {db,testMode:()=>runtime(db)};},Date.now,async()=>{
+ const x=await database().rpc('panel_quote_pilot_window',{p_staff:null});
+ if(x.error||!x.data)return null;
+ return {folderId:x.data.folder_id,groupId:x.data.group_id};
+})));
