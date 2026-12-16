@@ -40,7 +40,13 @@ globalThis.fetch=async (url,options)=>{
 };
 const fn=stripTypeScriptTypes(source.replace(/^import .+$/m,'').replaceAll('export ',''));
 const api=new Function('mac','verify','Problem','scriptRead','scriptUrl','settings','uuid',fn+'\nreturn {handlePanelIssue,signedPanelIssueOnce};')(mac,verify,Problem,scriptRead,scriptUrl,settings,uuid);
-const form={client_name:'Prueba',venue:'Lugar',event_date:'2027-01-20',event_description:'Dos pases',request_notes:'FE_QUOTE_SPEC_V1 '+JSON.stringify({mode:'bundle',lines:[{code:'1.1'}],plan:{transport:'Coche'}})};
+const spec={mode:'bundle',lines:[{code:'1.1',service:'Guitarra flamenca solista',detail:'',priceCents:null}],totalCents:null,
+ plan:{transport:'Coche',flight:null,carRateCentsPerKm:16,technicalCrew:null,lodgingArtists:null,cars:[{origin:'Salida',km:370,mileageCents:11840}]},
+ billing:{mode:'individual_reservation'},details:{}};
+const notesTail='\nNúmero de servicios: 1\nPresentación de precios: Un único total\nTipo de cliente: Particular\nModalidad fiscal: Particular · reserva con IVA\nComisión: No\nSonido: Sí\nTarima: No\nTransporte: Coche\nImporte referencia:';
+const formNotes=s=>'FE_QUOTE_SPEC_V1 '+JSON.stringify(s)+notesTail;
+const details='Servicio 1: Guitarra flamenca solista\nDetalles de formación, pases y duración: Dos pases de 30 min.';
+const form={client_name:'Prueba',venue:'Lugar',event_date:'2027-01-20',event_description:details,request_notes:formNotes(spec)};
 const cap={operation:'commercial_issue_capabilities'};
 const review={operation:'commercial_issue_review',request_id:req,form};
 (async()=>{
@@ -48,7 +54,10 @@ const review={operation:'commercial_issue_review',request_id:req,form};
  flag='true';a.equal((await api.handlePanelIssue(db,staff,cap,true)).enabled,false);
  await a.rejects(()=>api.handlePanelIssue(db,staff,review,true),/no están activadas/);
  const noisy={...review,form:{...form,event_description:String.fromCharCode(92).repeat(2400)}};
- await a.rejects(()=>api.handlePanelIssue(db,staff,noisy,false),/no caben en la solicitud/);
+ await a.rejects(()=>api.handlePanelIssue(db,staff,noisy,false),/requiere revisión/);
+ for(const change of [{...spec,lines:[...spec.lines,...spec.lines]}, {...spec,details:{conditions:'otra cláusula'}},{...spec,billing:{mode:'business_full_invoice'}},
+   {...spec,plan:{...spec.plan,cars:[{origin:'Salida',km:370,mileageCents:0}]}}])
+  await a.rejects(()=>api.handlePanelIssue(db,staff,{...review,form:{...form,request_notes:formNotes(change)}},false),/requiere revisión/);
  a.equal(outs,0);a.equal(readCalls,0);a.equal(row.state,'prepared');
  const rec=await api.handlePanelIssue(db,staff,review,false);a.equal(rec.reviewed_total_cents,12345);a.equal(outs,0);
  const confirm={operation:'commercial_issue_quote',request_id:req,reviewed_total_cents:12345,confirmation_ticket:rec.confirmation_ticket,authorize:true,authorize_internal_copy:true};

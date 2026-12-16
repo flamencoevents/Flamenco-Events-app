@@ -19,6 +19,47 @@ function makeIssueChoice(staffId:string,draftId:string,reviewHash:string,total:n
   snapshot,confirm_action:'issue',internal_delivery_allowed:true});
 }
 
+/* Keep this shape-only gate in sync with the private native review. It grants no issuance. */
+function pilotForm(row:any){
+ const prefix='FE_QUOTE_SPEC_V1 ';
+ if(typeof row?.request_notes!=='string'||typeof row.event_description!=='string'||
+    typeof row.client_name!=='string'||typeof row.venue!=='string'||
+    row.client_name.length>65||row.venue.length>100||/[\x00-\x1f\x7f]/.test(row.client_name+row.venue))return false;
+ const notes=row.request_notes.split('\n');
+ if(!notes[0].startsWith(prefix)||notes.slice(1).some((l:string)=>l.startsWith(prefix)))return false;
+ let spec;try{spec=JSON.parse(notes[0].slice(prefix.length));}catch{return false;}
+ const line=spec?.lines?.[0],name=line?.code==='1.1'?'Guitarra flamenca solista':line?.code==='2.1'?'Dúo Son del Alma':'';
+ const plan=spec?.plan,d=spec?.details;
+ if(spec?.mode!=='bundle'||!Array.isArray(spec.lines)||spec.lines.length!==1||!name||line.service!==name||
+    line.detail!==''||line.priceCents!==null||spec.totalCents!==null||spec.billing?.mode!=='individual_reservation'||
+    !d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).some(k=>!['tolls','nights','hotel','meal_count','meals'].includes(k))||
+    !plan||plan.transport!=='Coche'||plan.flight!==null||plan.carRateCentsPerKm!==16||
+    (plan.technicalCrew!==null&&plan.technicalCrew!==0)||!Array.isArray(plan.cars)||!plan.cars.length||plan.cars.length>10)
+  return false;
+ for(const car of plan.cars){
+  if(typeof car?.origin!=='string'||car.origin!==car.origin.trim()||!car.origin||car.origin.length>90||/[\x00-\x1f\x7f]/.test(car.origin)||
+     typeof car.km!=='number'||car.km<0||car.km>9999||!/^\d{1,4}(?:\.\d{1,2})?$/.test(String(car.km))||
+     car.mileageCents!==Math.round(Math.round(car.km*100)*32/100))return false;
+ }
+ for(const v of [d.tolls,d.hotel,d.meals])if(v!==undefined&&(!Number.isSafeInteger(v)||v<0||v>999999999))return false;
+ for(const [v,max] of [[plan.lodgingArtists,40],[d.nights,99],[d.meal_count,99999]] as [any,number][])
+  if(v!=null&&(!Number.isSafeInteger(v)||v<0||v>max))return false;
+ if((plan.lodgingArtists>0&&(!(d.nights>0)||d.hotel===undefined))||
+    (!(plan.lodgingArtists>0)&&(d.nights>0||d.hotel>0))||
+    (d.meal_count>0&&d.meals===undefined)||(d.meal_count===0&&d.meals>0))return false;
+ if(notes[1]!=='Número de servicios: 1'||notes[2]!=='Presentación de precios: Un único total'||
+    notes[3]!=='Tipo de cliente: Particular'||notes[4]!=='Modalidad fiscal: Particular · reserva con IVA'||
+    !['Comisión: No','Comisión: Sí · 10%'].includes(notes[5])||
+    notes[6]!=='Sonido: Sí'||notes[7]!=='Tarima: No'||notes[8]!=='Transporte: Coche'||
+    notes[9]?.trimEnd()!=='Importe referencia:'||
+    notes.slice(10).some((l:string)=>!/^(?:Peajes \(€\)|Noches de hotel|Alojamiento \(€\)|Número de dietas|Dietas \(€\)):\s+[^\r\n]+$/.test(l)))
+  return false;
+ const heading='Servicio 1: '+name+'\nDetalles de formación, pases y duración: ';
+ if(!row.event_description.startsWith(heading))return false;
+ const m=/^(1|2|3|un|uno|dos|tres)\s+(pase|pases)\s+de\s+(\d{1,3})\s*(?:min\.?|minutos?)\.?$/i.exec(row.event_description.slice(heading.length));
+ return !!m&&+m[3]>=1&&+m[3]<=180&&(/^(?:1|un|uno)$/i.test(m[1]))===(m[2].toLowerCase()==='pase');
+}
+
 export function normalizePanelForm(f:any){
  if(!f||Array.isArray(f)||typeof f!=='object'||Object.keys(f).sort().join(',')!==exactFormKeys.join(',')||
     !field(f.client_name,2,160)||!field(f.venue,2,200)||!field(f.event_description,1,5000)||
@@ -26,14 +67,7 @@ export function normalizePanelForm(f:any){
     !Number.isFinite(Date.parse(f.event_date+'T00:00:00Z'))||
     new Date(f.event_date+'T00:00:00Z').toISOString().slice(0,10)!==f.event_date)
   throw new Problem(422,'Revisa el cliente, el evento y los datos del presupuesto');
- const prefix='FE_QUOTE_SPEC_V1 ';
- const notes=f.request_notes.split('\n');
- if(!notes[0].startsWith(prefix)||notes.slice(1).some((n:string)=>n.startsWith(prefix)))throw new Problem(422,'Especificación del Panel no válida');
- let spec;try{spec=JSON.parse(notes[0].slice(prefix.length));}catch{throw new Problem(422,'Especificación del Panel no válida');}
- if(spec?.mode!=='bundle'||!Array.isArray(spec.lines)||spec.lines.length<1||spec.lines.length>2)
-  throw new Problem(422,'Este formato aún no tiene una plantilla automática verificada');
- if(!spec.plan||spec.plan.transport!=='Coche')
-  throw new Problem(422,'El cálculo de gastos de este tipo de viaje aún requiere revisión');
+ if(!pilotForm(f))throw new Problem(422,'Este formato requiere revisión antes de generar el PDF');
  const result={client_name:f.client_name,venue:f.venue,event_date:f.event_date,event_description:f.event_description,request_notes:f.request_notes};
  if(out.encode(JSON.stringify(result)).length>5400)throw new Problem(422,'Acorta la descripción antes de confirmar');
  return result;
