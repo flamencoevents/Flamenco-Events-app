@@ -191,11 +191,19 @@ export async function handlePanelIssue(db:any,staffId:string,body:any,testMode:u
  if(!current)throw new Problem(404,'No se encontró una solicitud propia');
  if(op==='commercial_issue_status'){
   const none={request_id:key,state:current.state==='issuing'?'pending':'review',delivery:current.state==='issuing'?'uncertain':'not_started'};
-  if(!['issuing','pending','review'].includes(current.state)||!current.review_hash)return current.receipt??none;
+  // A registered PDF can be ready before the independent WhatsApp copy.
+  // Read only from the original signed operation; this never resumes a write.
+  const awaitingCopy=current.state==='ready'&&current.receipt?.delivery!=='accepted';
+  if((!['issuing','pending','review'].includes(current.state)&&!awaitingCopy)||!current.review_hash)return current.receipt??none;
   try {
    if(pilot&&!((await pilotOffer(db,pilot,'read',staffId,key,current))?.consumed))return current.receipt??none;
    const read=await scriptRead(pilot?'commercial_issue_pilot_status':'commercial_issue_status',{test_mode:!!pilot,staff_id:staffId,draft_id:current.draft_id,review_hash:current.review_hash});
-   return read?{...safeReceipt(read,key),...(pilot?{pilot:true}:{})}:current.receipt??none;
+   if(!read)return current.receipt??none;
+   const latest=safeReceipt(read,key);
+   if(awaitingCopy&&current.receipt?.pdf_url){
+    if(latest.pdf_url!==current.receipt.pdf_url)return current.receipt;
+   }
+   return {...latest,...(pilot?{pilot:true}:{})};
   }catch{return current.receipt??none;}
  }
  if(body.authorize!==true||body.authorize_internal_copy!==true)throw new Problem(422,'Confirma la generación y la copia interna');
