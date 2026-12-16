@@ -16,7 +16,7 @@ function pilotForm(row){
  const notes=row.request_notes.split('\n');
  if(!notes[0].startsWith(prefix)||notes.slice(1).some(l=>l.startsWith(prefix)))return false;
  let spec;try{spec=JSON.parse(notes[0].slice(prefix.length));}catch{return false;}
- const line=spec?.lines?.[0], services={"1.1":"Guitarra flamenca solista","1.2":"Dúo instrumental flamenco","1.3":"Trío instrumental flamenco","1.4":"Cuarteto instrumental flamenco","2.1":"Dúo Son del Alma","2.2":"Trío Son del Alma","2.3":"Grupo Son del Alma","2.4":"Banda Son del Alma","3.1":"Cuadro de baile Suite Flamenca I","3.2":"Cuadro de baile Suite Flamenca II","3.3":"Cuadro de baile Suite Flamenca III","3.4":"Cuadro de baile Suite Flamenca IV"};
+ const line=spec?.lines?.[0], services={"1.1":"Guitarra flamenca solista","1.2":"Dúo instrumental flamenco","1.3":"Trío instrumental flamenco","1.4":"Cuarteto instrumental flamenco","2.1":"Dúo Son del Alma","2.2":"Trío Son del Alma","2.3":"Grupo Son del Alma","2.4":"Banda Son del Alma","3.1":"Cuadro de baile Suite Flamenca I","3.2":"Cuadro de baile Suite Flamenca II","3.3":"Cuadro de baile Suite Flamenca III","3.4":"Cuadro de baile Suite Flamenca IV","4.1":"DJ para barra libre","4.2":"Sonorización"};
  const name=Object.prototype.hasOwnProperty.call(services,line?.code)?services[line.code]:'';
  const stage=typeof line?.code==='string'&&/^3\.[1-4]$/.test(line.code)?'Sí':'No';
  const plan=spec?.plan,d=spec?.details;
@@ -46,7 +46,9 @@ function pilotForm(row){
   return false;
  const heading='Servicio 1: '+name+'\nDetalles de formación, pases y duración: ';
  if(!row.event_description.startsWith(heading))return false;
- const m=/^(1|2|3|un|uno|dos|tres)\s+(pase|pases)\s+de\s+(\d{1,3})\s*(?:min\.?|minutos?)\.?$/i.exec(row.event_description.slice(heading.length));
+ const serviceDetail=row.event_description.slice(heading.length);
+ if(line.code==='4.1'||line.code==='4.2')return serviceDetail===(line.code==='4.1'?'4 horas':'1 ubicación');
+ const m=/^(1|2|3|un|uno|dos|tres)\s+(pase|pases)\s+de\s+(\d{1,3})\s*(?:min\.?|minutos?)\.?$/i.exec(serviceDetail);
  return !!m&&+m[3]>=1&&+m[3]<=180&&(/^(?:1|un|uno)$/i.test(m[1]))===(m[2].toLowerCase()==='pase');
 }
 function freezeForm(row){
