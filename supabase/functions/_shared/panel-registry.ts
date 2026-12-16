@@ -13,14 +13,15 @@ export async function signedRegistryCallback(
  pin:{enabled:boolean;folderId:string;secret:string;pilotGroup?:string},
  open:()=>{db:any;testMode:()=>Promise<unknown>},
  now:()=>number=Date.now,
+ loadPilotPins?:()=>Promise<{folderId:string;groupId:string}|null>,
 ){
- const pilot=typeof pin.pilotGroup==='string';
+ const pilot=typeof pin.pilotGroup==='string'||!!loadPilotPins;
  const keys=(pilot?[...officialKeys,'permit_id','group_id']:officialKeys).slice().sort().join(',');
  const reqPrefix=pilot?'fe-panel-pilot-pdf-registry-v1.request:':requestDomain;
  const replyPrefix=pilot?'fe-panel-pilot-pdf-registry-v1.response:':replyDomain;
- if(pilot&&!/^[0-9]+(?:-[0-9]+)?@g[.]us$/.test(pin.pilotGroup!))throw new Problem(503,'Registro de pruebas no configurado');
+ if(pilot&&!loadPilotPins&&!/^[0-9]+(?:-[0-9]+)?@g[.]us$/.test(pin.pilotGroup!))throw new Problem(503,'Registro de pruebas no configurado');
  if(request.method!=='POST')throw new Problem(405,'Método no admitido');
- if(!pin.enabled||!driveId.test(pin.folderId)||pin.secret.length<32)throw new Problem(503,'Registro no activado');
+ if(!pin.enabled||(!loadPilotPins&&!driveId.test(pin.folderId))||pin.secret.length<32)throw new Problem(503,'Registro no activado');
  const time=request.headers.get('x-fe-timestamp')||'',signature=request.headers.get('x-fe-signature')||'';
  if(!stamp.test(time)||Math.abs(Math.floor(now()/1000)-Number(time))>90||!hex.test(signature))
   throw new Problem(401,'Firma de registro no válida');
@@ -41,11 +42,16 @@ export async function signedRegistryCallback(
  try{raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(buffer.subarray(0,length));}
  catch{throw new Problem(400,'Codificación no válida');}
  if(!await verify(pin.secret,reqPrefix+time+'.'+raw,signature))throw new Problem(401,'Firma de registro no válida');
+ let folder=pin.folderId,group=pin.pilotGroup;
+ if(loadPilotPins){const checked=await loadPilotPins();if(!checked||!driveId.test(checked.folderId)||
+  !(/^[0-9]+(?:-[0-9]+)?@g[.]us$/.test(checked.groupId)))throw new Problem(503,'Registro de pruebas no configurado');
+  folder=checked.folderId;group=checked.groupId;
+ }
  let b:any;try{b=JSON.parse(raw);}catch{throw new Problem(400,'JSON no válido');}
  const created=typeof b?.created_at==='string'?Date.parse(b.created_at):NaN;
  if(!b||Array.isArray(b)||Object.keys(b).sort().join(',')!==keys||
-    !['register','read'].includes(b.cmd)||b.test_mode!==pilot||b.folder_id!==pin.folderId||
-    (pilot&&(!uuid(b.permit_id)||b.group_id!==pin.pilotGroup))||
+    !['register','read'].includes(b.cmd)||b.test_mode!==pilot||b.folder_id!==folder||
+    (pilot&&(!uuid(b.permit_id)||b.group_id!==group))||
     ![b.staff_id,b.draft_id,b.request_id].every(x=>typeof x==='string'&&uuid(x)&&x===x.toLowerCase())||
     typeof b.review_hash!=='string'||!hex.test(b.review_hash)||typeof b.sha256!=='string'||!hex.test(b.sha256)||
     !Number.isSafeInteger(b.total_cents)||b.total_cents<1||b.total_cents>999999999||
