@@ -61,3 +61,15 @@ test('standard formations accept only sound and their included stage configurati
   assert.equal(api.pilotForm({...f,request_notes:f.request_notes.replace('Sonido: Sí','Sonido: No')}),false,code);
  }
 });
+
+test('standalone DJ and sound quotes require their fixed business unit',()=>{
+ for(const [code,service,detail,invalid] of [['4.1','DJ para barra libre','4 horas','5 horas'],['4.2','Sonorización','1 ubicación','2 ubicaciones']]){
+  const next={...spec,lines:[{code,service,detail:'',priceCents:null}]};
+  const lines=row.request_notes.split('\n');lines[0]='FE_QUOTE_SPEC_V1 '+JSON.stringify(next);
+  const f={...row,event_description:'Servicio 1: '+service+'\nDetalles de formación, pases y duración: '+detail,request_notes:lines.join('\n')};
+  assert.equal(api.pilotForm(f),true,code);
+  assert.equal(api.pilotForm({...f,event_description:f.event_description.replace(detail,invalid)}),false,code);
+  assert.equal(api.pilotForm({...f,request_notes:f.request_notes.replace('Tarima: No','Tarima: Sí')}),false,code);
+  assert.equal(api.pilotForm({...f,request_notes:f.request_notes.replace('Sonido: Sí','Sonido: No')}),false,code);
+ }
+});
