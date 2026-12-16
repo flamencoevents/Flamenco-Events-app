@@ -667,7 +667,7 @@ function quoteReviewNumbers(bases,costs,withWedding,billingMode,vatReview){
  const taxes=!costs.pending.length?quoteTaxEstimate(subCents,billingMode,vatReview):null;
  return {weddingCents,subCents,taxes};
 }
-function quoteEconomicBreakdown(spec,withWedding){
+function quoteEconomicBreakdown(spec,withWedding,isReceipt=false){
  const eur=cents=>cents===null?'Por calcular':QUOTE_PRICE.format(cents/100);
  const pair=(a,b)=>'<dt>'+safe(a)+'</dt><dd>'+safe(b)+'</dd>';
  const description=l=>l.service==='custom'?l.detail:l.service+(l.detail?' · '+l.detail:'');
@@ -691,13 +691,13 @@ function quoteEconomicBreakdown(spec,withWedding){
   return '<dl>'+lines.map(l=>pair('Base de catálogo · '+l.label,l.cents===null?'Precio base por consultar':eur(l.cents))).join('')
    +costs.items.map(r=>pair(r.label,eur(r.value))).join('')
    +(withWedding?pair('Comisión wedding (10 %)',money(weddingCents)):'')
-   +pair(costs.pending.length?'Subtotal parcial antes de impuestos':'Subtotal antes de impuestos',money(subCents))
+   +pair(costs.pending.length?'Subtotal parcial antes de impuestos' :'Subtotal conocido antes de ajustes e impuestos',money(subCents))
    +taxRows+financialDifference+(title?pair(title,money(final)):'')+'</dl>';
  }
  const pricing=spec.mode==='alternatives'
-  ?spec.lines.map((l,i)=>'<h5>Opción '+(i+1)+'</h5>'+breakdown([pricedLines[i]],l.priceCents,Number.isSafeInteger(l.priceCents)?'Importe indicado opción '+(i+1):null)).join('')
+  ?spec.lines.map((l,i)=>'<h5>Opción '+(i+1)+'</h5>'+breakdown([pricedLines[i]],l.priceCents,Number.isSafeInteger(l.priceCents)?'Precio final opción '+(i+1):null)).join('')
    +'<p class="fe-muted">Los gastos comunes se muestran en cada alternativa. El cliente elige una opción. Los precios no se suman.</p>'
-  :breakdown(pricedLines,spec.totalCents,Number.isSafeInteger(spec.totalCents)?'Importe indicado':null);
+  :breakdown(pricedLines,isReceipt?spec.totalCents:null,isReceipt&&Number.isSafeInteger(spec.totalCents)?'Importe indicado':null);
  const baseNote='<p class="fe-muted">'+(costs.items.length?safe('Subtotal de gastos registrados: '+eur(costs.knownCents)+'. '):'')
   +(costs.pending.length?safe('Gastos pendientes: '+costs.pending.join(', ')+'. '):'')
   +safe('El IVA y el total fiscal son orientativos según los parámetros actuales; revisa si son aplicables antes de emitir. El importe definitivo se revisa en el PDF.')+'</p>';
@@ -709,7 +709,7 @@ function quoteEconomicBreakdown(spec,withWedding){
 function renderSavedQuoteAmounts(record,spec){
  if(!spec||!Array.isArray(spec.lines))return '';
  const withWedding=typeof spec.wedding==='boolean'?spec.wedding:/^Comisión:\s*Sí · 10%\s*$/m.test(String(record.request_notes||''));
- return '<h4>Datos económicos</h4>'+quoteEconomicBreakdown(spec,withWedding);
+ return '<h4>Datos económicos</h4>'+quoteEconomicBreakdown(spec,withWedding,true);
 }
 function quoteSummary(d){
  const spec=collectRequestServices(d,'presupuesto').spec,plan=spec.plan||{},details=spec.details,billing=spec.billing||{};
