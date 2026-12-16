@@ -36,6 +36,12 @@ begin
      or p_created is null or not isfinite(p_created) or p_created > statement_timestamp() then
     raise exception 'Invalid private PDF proof' using errcode='22023';
   end if;
+  -- Do not let a pilot confirmation enter the official commercial ledger.
+  if not exists(select 1 from public.app_runtime where singleton and test_mode is false for share)
+     or exists(select 1 from app_private.panel_quote_pilot_permit
+       where staff_id=p_staff and draft_id=p_draft and request_id=p_request) then
+    raise exception 'Official registry unavailable for this mode or a pilot confirmation' using errcode='42501';
+  end if;
   if not exists(select 1 from public.profiles where id=p_staff and role in ('admin','sales')) then
     raise exception 'Unverified issuer' using errcode='42501';
   end if;
