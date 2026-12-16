@@ -216,9 +216,9 @@ test('itemized summary reconciles each alternative or the single confirmed total
  assert.doesNotMatch(blank,/Diferencia entre el subtotal/);
  const opts=api.quoteSummary(form({...common,quote_mode:'alternatives',catalog_second:'Dúo Son del Alma',quote_amount_0:'1700',quote_amount_1:'1040'}));
  assert.equal((opts.match(/Kilometraje · vehículo 1/g)||[]).length,2);
- assert.match(opts,/Precio final opción 1<\/dt><dd>1700,00/);
- assert.match(opts,/Precio final opción 2<\/dt><dd>1040,00/);
- assert.doesNotMatch(opts,/2740,00|Precio final conjunto/);
+ assert.match(opts,/Importe indicado de la opción 1 \(pendiente de revisión\)<\/dt><dd>1700,00/);
+ assert.match(opts,/Importe indicado de la opción 2 \(pendiente de revisión\)<\/dt><dd>1040,00/);
+ assert.doesNotMatch(opts,/2740,00|Precio final (?:conjunto|opción [12])/);
 });
 
 test('wedding commission is 10% of known catalogue plus expenses and remains pending when expenses are missing',()=>{
