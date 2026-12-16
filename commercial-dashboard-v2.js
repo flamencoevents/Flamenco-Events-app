@@ -865,13 +865,25 @@ const COMMERCIAL_QUOTE_LABELS=Object.freeze({
  ENVIADO:'Enviado',CONFIRMADO:'Confirmado',CANCELADO:'Cancelado',CERRADO:'Contrato solicitado',PENDIENTE_ENVIO:'Pendiente de envío'
 });
 const SENT_QUOTE_EDITABLE=Object.freeze(['ENVIADO','CONFIRMADO','CANCELADO']);
+const GENERATED_QUOTE_TRANSITIONS=Object.freeze({
+ PENDIENTE_ENVIO:Object.freeze(['ENVIADO','CANCELADO']),
+ ENVIADO:Object.freeze(['CONFIRMADO','CANCELADO']),
+ CONFIRMADO:Object.freeze(['CANCELADO'])
+});
+function generatedQuoteState(row){
+ const generated=typeof row?.generated_at==='string'&&Number.isFinite(Date.parse(row.generated_at));
+ return generated&&row.is_test===false&&typeof row.pdf_url==='string'&&
+  /^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]{20,100}\/view$/.test(row.pdf_url);
+}
 function sentQuotePanelState(row){
  const status=row?.panel_status,at=row?.panel_status_changed_at;
  if(status===null&&at===null)return {status:'ENVIADO',at:''};
  return SENT_QUOTE_EDITABLE.includes(status)&&typeof at==='string'&&Number.isFinite(Date.parse(at))?{status,at}:null;
 }
 function compactQuoteRow(number,url,status,trial=false,edit=null){
- const options=trial?[[status,status]]:[['ENVIADO','Enviado'],['CONFIRMADO','Confirmado'],['CANCELADO','Cancelado']];
+ const options=trial?[[status,status]]:edit?.source==='generated'?
+  [status,...(GENERATED_QUOTE_TRANSITIONS[status]||[])].map(value=>[value,COMMERCIAL_QUOTE_LABELS[value]]):
+  [['ENVIADO','Enviado'],['CONFIRMADO','Confirmado'],['CANCELADO','Cancelado']];
  if(!trial&&!options.some(([value])=>value===status))options.unshift([status,COMMERCIAL_QUOTE_LABELS[status]]);
  const label=trial?'Estado de la prueba interna':'Estado del presupuesto '+number;
  return '<li class="fe-compact-quote-row"><span class="fe-compact-quote-number">'+
@@ -897,6 +909,11 @@ function renderSent(){
   const key=canonicalQuoteNumber(n),prev=latest.get(key);if(!prev||x.revision>prev.revision)latest.set(key,{...x,number:n});
  }
  const rows=[...latest.values()].map(q=>{
+  if(q.generated_at!=null){
+   const edit=generatedQuoteState(q)&&GENERATED_QUOTE_TRANSITIONS[q.commercial_status]?.length?
+    {source:'generated',key:q.source_key,at:''}:null;
+   return {...q,edit};
+  }
   const state=q.commercial_status==='ENVIADO'?sentQuotePanelState(q):null;
   return state?{...q,commercial_status:state.status,edit:{source:'followup',key:q.source_key,at:state.at}}:q;
  });
@@ -920,10 +937,26 @@ async function saveSentQuoteStatus(e){
  const {feSentKey:key,feSentSource:source,feSentAt:at,feSentCurrent:previous}=select.dataset;
  const next=select.value,owner=actor.id;
  if(next===previous)return;
- if(!SENT_QUOTE_EDITABLE.includes(next)||!SENT_QUOTE_EDITABLE.includes(previous)){select.value=previous;return;}
+ const generated=source==='generated';
+ const valid=generated?GENERATED_QUOTE_TRANSITIONS[previous]?.includes?.(next):SENT_QUOTE_EDITABLE.includes(next)&&SENT_QUOTE_EDITABLE.includes(previous);
+ if(!valid){select.value=previous;return;}
+ if(generated&&next==='ENVIADO'&&!root.confirm('Marca Enviado solo si ya entregaste el PDF al cliente. Esta acción no manda ningún mensaje. ¿Confirmas que ya lo enviaste?')){select.value=previous;return;}
  const feedback=(message)=>{const note=el('fe-compact-status-note');if(active==='enviados'&&actor?.id===owner&&note)note.textContent=message;};
  select.disabled=true;feedback('Guardando estado…');
  try{
+  if(generated){
+   const row=quotes.find(q=>q.source_key===key);
+   if(!generatedQuoteState(row)||row.commercial_status!==previous)throw Error('Local commercial state did not match');
+   const result=await database.rpc('set_commercial_quote_status',{p_source_key:key,p_expected:previous,p_next:next});
+   if(actor?.id!==owner)return;
+   const saved=result?.data?.[0];
+   if(result?.error||saved?.commercial_status!==next||(next==='ENVIADO'&&
+      (typeof saved.sent_at!=='string'||!Number.isFinite(Date.parse(saved.sent_at)))))throw Error('Commercial state not confirmed');
+   row.commercial_status=saved.commercial_status;
+   if(active==='enviados')render();
+   feedback('Estado guardado: '+COMMERCIAL_QUOTE_LABELS[next]+'.');
+   return;
+  }
   const result=await database.rpc('set_sent_quote_panel_status',{p_source:source,p_key:key,p_expected_at:at||null,p_next:next});
   if(actor?.id!==owner)return;
   if(result?.error)throw result.error;
@@ -1197,7 +1230,7 @@ finally{button.disabled=false}
 }
 async function load(a,r,contacts=[]){clearAccountLinks();const lookup=lookupEpoch;actor=a;role=r;reviewContacts=contacts;if(!database||!a||!['admin','sales'].includes(r))return;const results=await Promise.all([
 database.from('accounts_event_catalog').select('year,source_row,event_date,venue,client_label,schedule,quote_number,source_link,quotation_url,contract_url,account_values').in('year',[2026,2027]).limit(1000),
-database.from('fe_quote_followups').select('source_key,quote_number,revision,commercial_status,pdf_url,is_test,panel_status,panel_status_changed_at').order('synced_at',{ascending:false}).limit(1000),
+database.from('fe_quote_followups').select('source_key,quote_number,revision,commercial_status,pdf_url,is_test,panel_status,panel_status_changed_at,generated_at').order('synced_at',{ascending:false}).limit(1000),
 database.from('events').select('id,title,venue,event_date,performance,status,is_test,quotation_url,contract_url,wardrobe,repertoire,schedule_notes,onsite_contact,quote_terms_id,enquiry_id').limit(1000),
 database.from('commercial_document_requests').select('*').order('created_at',{ascending:false}).limit(300),
 database.from('event_tasks').select('event_id,title,completed').limit(1000),
