@@ -10,16 +10,16 @@ const routeV1='fe-panel-issue-v1';
 const PILOT_MARK='PRUEBA INTERNA · SIN VALIDEZ COMERCIAL';
 const ID=/^[A-Za-z0-9_-]{20,100}$/;
 const GROUP=/^[0-9]+(?:-[0-9]+)?@g[.]us$/;
-function pilotConfig(staff:string,mode:unknown){
- const env=(name:string)=>Deno.env.get(name);
- if(mode!==true||env('FE_PANEL_PILOT_ENABLED')!=='true'||env('FE_PANEL_PILOT_OWNER')!==staff)return null;
- const folder=env('FE_PANEL_DRIVE_FOLDER_ID')||'',group=env('FE_PANEL_WHATSAPP_GROUP_ID')||'',until=env('FE_PANEL_PILOT_UNTIL')||'';
- const limit=Date.parse(until),now=Date.now();
- if(!ID.test(folder)||!GROUP.test(group)||!Number.isFinite(limit)||new Date(limit).toISOString()!==until||limit>now+1800000)
+type PilotConfig={folder:string;group:string;until:string;active:boolean;limit:number};
+async function pilotConfig(db:any,staff:string,mode:unknown):Promise<PilotConfig|null>{
+ if(mode!==true)return null;
+ const {data,error}=await db.rpc('panel_quote_pilot_window',{p_staff:staff});
+ if(error||!data||data.staff_id!==staff)return null;
+ const folder=data.folder_id,group=data.group_id,limit=Date.parse(data.expires_at),now=Date.now();
+ if(typeof folder!=='string'||typeof group!=='string'||!ID.test(folder)||!GROUP.test(group)||!Number.isFinite(limit)||limit>now+1800000)
   return null;
- return {folder,group,until,active:limit>now,limit};
+ return {folder,group,until:new Date(limit).toISOString(),active:limit>now,limit};
 }
-type PilotConfig=NonNullable<ReturnType<typeof pilotConfig>>;
 async function pilotOffer(db:any,p:PilotConfig,cmd:'prepare'|'read',staff:string,key:string,current:any){
  const {data,error}=await db.rpc('panel_quote_pilot_offer',{
   p_cmd:cmd,p_staff:staff,p_request:key,p_draft:current.draft_id,p_review:current.review_hash,p_total:current.reviewed_total_cents,
@@ -165,7 +165,7 @@ export const panelOperations=new Set(['commercial_issue_capabilities','commercia
 
 export async function handlePanelIssue(db:any,staffId:string,body:any,testMode:unknown){
  const production=testMode===false&&Deno.env.get('FE_PANEL_ISSUE_ENABLED')==='true';
- const pilot=pilotConfig(staffId,testMode),op=body.operation;
+ const pilot=await pilotConfig(db,staffId,testMode),op=body.operation;
  if(op==='commercial_issue_capabilities')return {enabled:production||pilot?.active===true,version:1,...(pilot?.active?{pilot:true}:{})};
  if(!production&&!pilot?.active&&!(pilot&&op==='commercial_issue_status'))throw new Problem(409,'La generación y la copia interna aún no están activadas para este entorno');
  if(!uuid(body.request_id)||!uuid(staffId))throw new Problem(422,'Solicitud de emisión no válida');
