@@ -301,8 +301,14 @@ function readQuoteBilling(d,spec){
  const amounts=spec.mode==='alternatives'?spec.lines.map(l=>l.priceCents):[spec.totalCents];
  return {mode,paymentMethod:'cash',vatTreatment:'review_applicable',cashReview:amounts.some(p=>Number.isSafeInteger(p)&&p>=100000)?'general_limit_reached':amounts.some(p=>p===null)?'amount_pending':'check_full_transaction'};
 }
+function standardTechnicalDetail(code,raw){
+ const detail=String(raw||'').trim();
+ if(code==='4.1'&&/^(?:4\s*(?:h\.?|horas)|240\s*(?:min\.?|minutos?))\.?$/i.test(detail))return '4 horas';
+ if(code==='4.2'&&/^(?:1|una)\s+ubicaci[oó]n\.?$/i.test(detail))return '1 ubicación';
+ return null;
+}
 function collectRequestServices(d,kind,allowMissingPrices=false){
- const notes=String(d.get('event_description')||'').trim();
+ let notes=String(d.get('event_description')||'').trim();
  if(kind!=='presupuesto')return {description:notes,count:String(d.get('service_count')||'1')};
  const mode=String(d.get('quote_mode')||'bundle');
  if(!['bundle','alternatives'].includes(mode))throw Error('Selecciona el tipo de presupuesto.');
@@ -322,6 +328,7 @@ function collectRequestServices(d,kind,allowMissingPrices=false){
   if(isAlt){const amount=String(d.get('quote_amount_'+i)||'').trim();if(amount||!(allowMissingPrices||d.get('quote_wizard')==='1')){try{priceCents=parseQuoteAmount(amount);}catch(e){throw Error('Opción '+(i+1)+': '+e.message);}}}
   return [{service:name,code:name==='custom'?null:QUOTE_SERVICE_CODES[name],productFamily:familyOfQuoteVariant(name),detail,priceCents}];
  });
+ if(!isAlt&&lines.length===1)notes=standardTechnicalDetail(lines[0].code,notes)||notes;
  const rawTotal=String(d.get('price')||'').trim(),totalCents=!isAlt&&rawTotal?parseQuoteAmount(rawTotal):null;
  const details=collectQuoteDetails(d),spec={mode,lines,totalCents,details:details.values};
  if(d.get('quote_wizard')==='1'){spec.plan=readWizardPlan(d,lines);spec.billing=readQuoteBilling(d,spec);}
@@ -390,7 +397,7 @@ function renderQuoteWizard(){
  return '<div class="fe-quote-head"><a href="#inicio" data-wiz-leave>‹ Volver al Panel Comercial</a><h2>Nuevo presupuesto</h2><ol class="fe-quote-progress" aria-label="Pasos del presupuesto">'+QUOTE_STEPS.map((title,i)=>'<li data-step-marker="'+i+'"'+(i===0?' aria-current="step"':'')+'><a href="'+quoteStepLink(i)+'" data-quote-jump="'+i+'"'+(i===0?' aria-current="step"':'')+'><span>'+(i+1)+'</span>'+title+'</a></li>').join('')+'</ol></div>'
  +'<form class="fe-card" data-fe-request="presupuesto" data-quote-wizard data-step="0" novalidate><input type="hidden" name="quote_mode" value="bundle"><input type="hidden" name="quote_wizard" value="1"><p class="fe-pilot-actions"><button type="button" class="fe-alt" data-wiz-load-pilot hidden>Cargar datos de prueba</button></p>'
  +quoteStep(0,quoteFields('<label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Fecha del evento<input type="date" name="event_date" required></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Localidad o recinto"></label>'))
- +quoteStep(1,quoteFields('<label>¿Cuántos servicios quiere el cliente?<select name="wizard_services">'+WIZARD_COUNTS+'</select></label><label data-wiz-option-count>¿Cuántas opciones incluimos en el mismo presupuesto?<select name="wizard_options">'+WIZARD_COUNTS+'</select></label><label>Personal técnico adicional (si aplica)<input name="wizard_tech" type="number" min="0" max="30" placeholder="Por confirmar"></label>')+'<p class="fe-muted" data-fe-quote-mode-note aria-live="polite"></p>'+product+staff)
+ +quoteStep(1,quoteFields('<label>¿Cuántos servicios quiere el cliente?<select name="wizard_services">'+WIZARD_COUNTS+'</select></label><label data-wiz-option-count>¿Cuántas opciones incluimos en el mismo presupuesto?<select name="wizard_options">'+WIZARD_COUNTS+'</select></label><label>Personal técnico adicional (si aplica)<input name="wizard_tech" type="number" min="0" max="30" placeholder="Por confirmar"></label>')+'<p class="fe-muted" data-fe-quote-mode-note aria-live="polite"></p>'+product+'<p class="fe-muted" data-wiz-technical-standard hidden aria-live="polite"></p>'+staff)
  +quoteStep(2,quoteFields('<label>Transporte<select name="transport"><option value="">Selecciona una modalidad</option><option value="Coche">Vehículo/s</option><option value="Avión">Avión</option><option value="Mixto">Avión y vehículo</option><option value="Por determinar">Por determinar</option></select></label>')
  +'<fieldset data-wiz-cars class="fe-quote-detail-group" hidden disabled><legend>En vehículo</legend>'+quoteFields('<label>¿Cuántos coches viajan?<select name="car_count">'+Array.from({length:10},(_,i)=>'<option>'+(i+1)+'</option>').join('')+'</select></label><label>Peajes totales (€)<input name="quote_tolls" inputmode="decimal" maxlength="10" placeholder="Sin indicar"></label>')+'<p class="fe-muted">Por cada coche: kilómetros de ida × 2 (ida y vuelta) × 0,16 €/km.</p>'+Array.from({length:10},(_,i)=>quoteVehicle(i)).join('')+'</fieldset>'
  +'<fieldset data-wiz-flight class="fe-quote-detail-group" hidden disabled><legend>En avión · ida y vuelta</legend>'+quoteFields(airportInput('flight_from','Aeropuerto de origen')+airportInput('flight_to','Aeropuerto de destino')+'<label>Fecha de ida<input type="date" name="flight_out" required></label><label>Fecha de vuelta<input type="date" name="flight_back" required></label><label>Personas que vuelan<input type="number" min="1" max="40" name="flight_pax" required placeholder="Confirmar viajeros"></label><label>2.ª tarifa más económica, total ida y vuelta (€)<input name="flight_quote" inputmode="decimal" maxlength="10" placeholder="Pendiente de consulta"></label><button type="button" class="fe-alt" data-flight-copy>Copiar consulta para el agente</button><a href="https://www.google.com/travel/flights" target="_blank" rel="noopener noreferrer">Abrir Google Vuelos</a>')+'<p class="fe-muted">Indica fechas que cubran el evento. Al comparar, usa el mismo número de viajeros y el mismo equipaje. La tarifa no se rellena automáticamente.</p></fieldset>')
@@ -595,6 +602,12 @@ function syncQuoteWizard(form){
   setQuoteControl(form.querySelector('[data-fe-quote-price="'+i+'"]'),options&&selected,false);
   if(visible){const code=QUOTE_SERVICE_CODES[select.value];counts.push(code&&Object.hasOwn(QUOTE_ARTISTS,code)?QUOTE_ARTISTS[code]:null);}
  });
+ const standard=form.querySelector('[data-wiz-technical-standard]');
+ if(standard){
+  const code=count===1&&!options?QUOTE_SERVICE_CODES[form.elements[QUOTE_PICKERS[0]].value]:null;
+  standard.hidden=code!=='4.1'&&code!=='4.2';
+  standard.textContent=code==='4.1'?'DJ estándar: escribe «4 horas» en Artistas, pases y duración.':code==='4.2'?'Sonorización estándar: escribe «1 ubicación» en Artistas, pases y duración.':'';
+ }
  const formation=form.querySelector('[data-quote-formation]');
  if(formation){
   const list=formation.querySelector('ul');formation.hidden=formations.length===0;
