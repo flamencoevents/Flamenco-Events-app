@@ -29,7 +29,7 @@ const scriptRead=async(op,wire)=>{
 globalThis.fetch=async (url,options)=>{
  if(options.method==='POST'){
   outs++;wireKind=JSON.parse(JSON.parse(options.body).payload);
-  a.equal(wireKind.confirm_action,'issue');a.equal(wireKind.draft_id,fakeId);
+  a.equal(wireKind.confirm_action,'issue');a.equal(wireKind.draft_id,fakeId);a.equal(wireKind.request_id,req);
   a.equal(wireKind.review_hash,hash);a.equal(wireKind.internal_delivery_allowed,true);
   if(pending)throw Error('timeout after POST');
   return new Response(null,{status:303,headers:{location:'https://script.googleusercontent.com/mock'}});
@@ -70,6 +70,6 @@ const review={operation:'commercial_issue_review',request_id:req,form};
  row.state='prepared';const rec2=await api.handlePanelIssue(db,staff,review,false);pending=true;const uncertain=await api.handlePanelIssue(db,staff,{...confirm,confirmation_ticket:rec2.confirmation_ticket},false);
  a.equal(uncertain.delivery,'uncertain');a.equal(outs,2);
  await a.rejects(()=>api.handlePanelIssue(db,staff,{...confirm,confirmation_ticket:rec2.confirmation_ticket},false),/ya ha iniciado/);a.equal(outs,2);
- pending=false;signedResponse=false;await a.rejects(()=>api.signedPanelIssueOnce('commercial_issue_confirmed',{confirm_action:'issue',draft_id:fakeId,review_hash:hash,internal_delivery_allowed:true}),/Unverified receipt/);a.equal(outs,3);
+ pending=false;signedResponse=false;await a.rejects(()=>api.signedPanelIssueOnce('commercial_issue_confirmed',{confirm_action:'issue',draft_id:fakeId,review_hash:hash,internal_delivery_allowed:true},req),/Unverified receipt/);a.equal(outs,3);
  console.log('PASS: test mode, ownership, price binding, explicit consent, replay, timeout and invalid signature');
 })().catch(err=>{console.error(err);process.exit(1);});

@@ -104,9 +104,9 @@ function safeReceipt(data:any,key:string){
  return {request_id:key,state,...(file?{pdf_url:'https://drive.google.com/file/d/'+file+'/view'}:{}),delivery:accepted?'accepted':uncertain?'uncertain':'not_started'};
 }
 
-export async function signedPanelIssueOnce(operation:string,choice:any){
- if(operation!=='commercial_issue_confirmed')throw new Error('Unsupported write');
- const {secret}=settings(),requestId=crypto.randomUUID(),timestamp=String(nowSeconds());
+export async function signedPanelIssueOnce(operation:string,choice:any,requestId:string){
+ if(operation!=='commercial_issue_confirmed'||!uuid(requestId))throw new Error('Unsupported write');
+ const {secret}=settings(),timestamp=String(nowSeconds());
  const payload=JSON.stringify({...choice,operation,request_id:requestId});
  const envelope=JSON.stringify({kind:'fe_app_bridge',timestamp,payload,signature:await mac(secret,'request:'+timestamp+'.'+payload)});
  if(out.encode(envelope).length>8192)throw new Error('Issue envelope too large');
@@ -173,7 +173,7 @@ export async function handlePanelIssue(db:any,staffId:string,body:any,testMode:u
  if(!claim)throw new Problem(409,'La solicitud ya ha iniciado la emisión; consulta su estado');
  let receipt;
  try{
-  receipt=safeReceipt(await signedPanelIssueOnce('commercial_issue_confirmed',choice),key);
+  receipt=safeReceipt(await signedPanelIssueOnce('commercial_issue_confirmed',choice,key),key);
  }catch{receipt={request_id:key,state:'review',delivery:'uncertain'};}
  await command(db,staffId,key,'finish',{state:receipt.state,receipt});
  return receipt;
