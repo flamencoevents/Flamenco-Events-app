@@ -57,10 +57,13 @@ function freezeForm(row){
  return Object.freeze(form);
 }
 function parseReview(data,id){
- if(data?.request_id!==id||data.currency!=='EUR'||!cents(data.reviewed_total_cents)||typeof data.confirmation_ticket!=='string'||
-    !/^[A-Za-z0-9_.-]{16,512}$/.test(data.confirmation_ticket))return null;
- if(data.pilot!==undefined&&data.pilot!==true)return null;
- return {total:data.reviewed_total_cents,ticket:data.confirmation_ticket,...(data.pilot?{pilot:true}:{})};
+ if(data?.request_id!==id||data.currency!=='EUR'||!cents(data.reviewed_total_cents)||
+    (data.pilot!==undefined&&data.pilot!==true)||(data.scoped_real!==undefined&&data.scoped_real!==true)||
+    (!!data.pilot&&!!data.scoped_real))return null;
+ if(data.awaiting_release===true)
+  return data.scoped_real===true&&data.confirmation_ticket===undefined?{total:data.reviewed_total_cents,scopedReal:true,awaitingRelease:true}:null;
+ if(typeof data.confirmation_ticket!=='string'||!/^[A-Za-z0-9_.-]{16,512}$/.test(data.confirmation_ticket))return null;
+ return {total:data.reviewed_total_cents,ticket:data.confirmation_ticket,...(data.pilot?{pilot:true}:{}),...(data.scoped_real?{scopedReal:true}:{})};
 }
 function receipt(data,id){
  if(data?.request_id!==id||!['pending','ready','review'].includes(data.state)||!['not_started','accepted','uncertain'].includes(data.delivery))return null;
@@ -104,19 +107,20 @@ function create(invoke,remember){
   // Known legacy route responses cannot have launched generation. Unknown network/auth errors do not save or issue.
   if((capability?.data?.version===1&&capability?.data?.enabled===false)||[404,422,501].includes(code))return {phase:'legacy',reason:'unavailable'};
   if(capability?.error||capability?.data?.version!==1||capability?.data?.enabled!==true)return {phase:'unavailable'};
-  const pilot=capability?.data?.pilot===true;
+  const pilot=capability?.data?.pilot===true,scopedReal=capability?.data?.scoped_real===true;
+  if(pilot&&scopedReal)return {phase:'unavailable'};
   if(pilot){
    if(source.client_name.toUpperCase().replace(/\s*·\s*/g,' ').replace(/\s+/g,' ').trim()!=='PRUEBA INTERNA SIN VALIDEZ COMERCIAL')return {phase:'legacy',reason:'pilot_only'};
    source=Object.freeze({...source,client_name:PILOT_MARK});
   }
   const concurrent=recover(owner,id);if(concurrent)return concurrent;
   if(!remember(owner,id,'review'))return {phase:'unavailable'};
-  const s={owner,id,phase:'reviewing',source,...(pilot?{pilot:true}:{})};current.set(key(owner,id),s);onReviewing?.(s);
+  const s={owner,id,phase:'reviewing',source,...(pilot?{pilot:true}:{}),...(scopedReal?{scopedReal:true}:{})};current.set(key(owner,id),s);onReviewing?.(s);
   try{
    const reply=await invoke({operation:reviewOp,request_id:id,form:source});
    const parsed=!reply?.error&&parseReview(reply?.data,id);
-   if(!parsed||!!parsed.pilot!==pilot){s.phase='review_failed';return s;}
-   s.quote=parsed;s.phase='review_ready';
+   if(!parsed||!!parsed.pilot!==pilot||!!parsed.scopedReal!==scopedReal){s.phase='review_failed';return s;}
+   s.quote=parsed;s.phase=parsed.awaitingRelease?'awaiting_release':'review_ready';
   }catch{s.phase='review_failed';}
   return s;
  }
@@ -149,21 +153,24 @@ function create(invoke,remember){
  }
  function canRetryReview(owner,id){
   const s=find(owner,id);
-  return !!s&&remember(owner,id)==='review'&&['review_failed','status_only','status_failed','result'].includes(s.phase)&&
+  return !!s&&remember(owner,id)==='review'&&['review_failed','status_only','status_failed','result','awaiting_release'].includes(s.phase)&&
     !s.receipt?.url&&s.receipt?.delivery!=='accepted';
  }
  async function retryReview({owner,id,row,active}){
   const s=find(owner,id);
   if(!s||!canRetryReview(owner,id)||!active())return s;
   const source=freezeForm(s.source||row);
-  if(!source||!pilotForm(source)||source.client_name.toUpperCase().replace(/\s*·\s*/g,' ').replace(/\s+/g,' ').trim()!=='PRUEBA INTERNA SIN VALIDEZ COMERCIAL')return s;
-  s.source=Object.freeze({...source,client_name:PILOT_MARK});
-  s.pilot=true;s.phase='reviewing';delete s.receipt;
+  if(!source||!pilotForm(source))return s;
+  const pilot=source.client_name.toUpperCase().replace(/\s*·\s*/g,' ').replace(/\s+/g,' ').trim()==='PRUEBA INTERNA SIN VALIDEZ COMERCIAL';
+  s.source=Object.freeze({...source,...(pilot?{client_name:PILOT_MARK}:{})});
+  if(pilot)s.pilot=true;
+  s.phase='reviewing';delete s.receipt;delete s.quote;
   try{
    const reply=await invoke({operation:reviewOp,request_id:id,form:s.source});
    const parsed=!reply?.error&&parseReview(reply?.data,id);
-   if(!parsed?.pilot||remember(owner,id)!=='review'||!active()){s.phase='review_failed';return s;}
-   s.quote=parsed;s.phase='review_ready';
+   if(!parsed||(pilot?!parsed.pilot:!parsed.scopedReal)||remember(owner,id)!=='review'||!active()){s.phase='review_failed';return s;}
+   s.scopedReal=parsed.scopedReal===true;
+   s.quote=parsed;s.phase=parsed.awaitingRelease?'awaiting_release':'review_ready';
   }catch{s.phase='review_failed';}
   return s;
  }
