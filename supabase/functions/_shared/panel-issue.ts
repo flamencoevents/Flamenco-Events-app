@@ -7,9 +7,35 @@ const out=new TextEncoder();
 const exactFormKeys=['client_name','event_date','event_description','request_notes','venue'];
 const nowSeconds=()=>Math.floor(Date.now()/1000);
 const routeV1='fe-panel-issue-v1';
+const PILOT_MARK='PRUEBA INTERNA · SIN VALIDEZ COMERCIAL';
+const ID=/^[A-Za-z0-9_-]{20,100}$/;
+const GROUP=/^[0-9]+(?:-[0-9]+)?@g[.]us$/;
+function pilotConfig(staff:string,mode:unknown){
+ const env=(name:string)=>Deno.env.get(name);
+ if(mode!==true||env('FE_PANEL_PILOT_ENABLED')!=='true'||env('FE_PANEL_PILOT_OWNER')!==staff)return null;
+ const folder=env('FE_PANEL_DRIVE_FOLDER_ID')||'',group=env('FE_PANEL_WHATSAPP_GROUP_ID')||'',until=env('FE_PANEL_PILOT_UNTIL')||'';
+ const limit=Date.parse(until),now=Date.now();
+ if(!ID.test(folder)||!GROUP.test(group)||!Number.isFinite(limit)||new Date(limit).toISOString()!==until||limit>now+1800000)
+  return null;
+ return {folder,group,until,active:limit>now,limit};
+}
+type PilotConfig=NonNullable<ReturnType<typeof pilotConfig>>;
+async function pilotOffer(db:any,p:PilotConfig,cmd:'prepare'|'read',staff:string,key:string,current:any){
+ const {data,error}=await db.rpc('panel_quote_pilot_offer',{
+  p_cmd:cmd,p_staff:staff,p_request:key,p_draft:current.draft_id,p_review:current.review_hash,p_total:current.reviewed_total_cents,
+  p_folder:p.folder,p_group:p.group,p_until:p.until,
+ });
+ if(error)throw new Problem(503,'No se pudo consultar el permiso de prueba interna');
+ if(!data)return null;
+ if(!uuid(data.permit_id)||data.folder_id!==p.folder||data.group_id!==p.group||
+    !Number.isFinite(Date.parse(data.expires_at))||Date.parse(data.expires_at)>p.limit||typeof data.consumed!=='boolean')
+  throw new Problem(409,'El permiso no corresponde a esta prueba interna');
+ return data;
+}
+
 
 function validateIssueWire(choice:any){
- const payload=JSON.stringify({...choice,operation:'commercial_issue_confirmed',request_id:'00000000-0000-4000-8000-000000000001'});
+ const payload=JSON.stringify({...choice,operation:choice.test_mode===true?'commercial_issue_pilot_confirmed':'commercial_issue_confirmed',request_id:'00000000-0000-4000-8000-000000000001'});
  const size=out.encode(JSON.stringify({kind:'fe_app_bridge',timestamp:'0000000000',payload,signature:'0'.repeat(64)})).length;
  if(size>8192)throw new Problem(422,'Acorta la descripción: los datos no caben en la solicitud de emisión');
  return choice;
@@ -105,7 +131,10 @@ function safeReceipt(data:any,key:string){
 }
 
 export async function signedPanelIssueOnce(operation:string,choice:any,requestId:string){
- if(operation!=='commercial_issue_confirmed'||!uuid(requestId))throw new Error('Unsupported write');
+ const test=operation==='commercial_issue_pilot_confirmed';
+ if(!uuid(requestId)||!['commercial_issue_confirmed','commercial_issue_pilot_confirmed'].includes(operation)||
+    (test?(choice.test_mode!==true||!choice.pilot_permit):(choice.test_mode===true||!!choice.pilot_permit)))
+  throw new Error('Unsupported write');
  const {secret}=settings(),timestamp=String(nowSeconds());
  const payload=JSON.stringify({...choice,operation,request_id:requestId});
  const envelope=JSON.stringify({kind:'fe_app_bridge',timestamp,payload,signature:await mac(secret,'request:'+timestamp+'.'+payload)});
@@ -135,25 +164,28 @@ export async function signedPanelIssueOnce(operation:string,choice:any,requestId
 export const panelOperations=new Set(['commercial_issue_capabilities','commercial_issue_review','commercial_issue_quote','commercial_issue_status']);
 
 export async function handlePanelIssue(db:any,staffId:string,body:any,testMode:unknown){
- const enabled=testMode===false&&Deno.env.get('FE_PANEL_ISSUE_ENABLED')==='true';
- const op=body.operation;
- if(op==='commercial_issue_capabilities')return {enabled,version:1};
- if(!enabled)throw new Problem(409,'La generación y la copia interna aún no están activadas para este entorno');
+ const production=testMode===false&&Deno.env.get('FE_PANEL_ISSUE_ENABLED')==='true';
+ const pilot=pilotConfig(staffId,testMode),op=body.operation;
+ if(op==='commercial_issue_capabilities')return {enabled:production||pilot?.active===true,version:1,...(pilot?.active?{pilot:true}:{})};
+ if(!production&&!pilot?.active&&!(pilot&&op==='commercial_issue_status'))throw new Problem(409,'La generación y la copia interna aún no están activadas para este entorno');
  if(!uuid(body.request_id)||!uuid(staffId))throw new Problem(422,'Solicitud de emisión no válida');
  const key=body.request_id;
  if(op==='commercial_issue_review'){
   const form=normalizePanelForm(body.form);
+  if(pilot&&form.client_name!==PILOT_MARK)throw new Problem(422,'Este entorno solo admite una prueba interna identificada como «'+PILOT_MARK+'».');
   const placeholder='00000000-0000-4000-8000-000000000001';
   makeIssueChoice(staffId,placeholder,'0'.repeat(64),999999999,{...form,id:placeholder,kind:'presupuesto',created_by:staffId,created_at:'2026-12-15T00:00:00.000000+00:00'});
   const draft=await command(db,staffId,key,'prepare',{form});
   if(!draft||!['prepared','reviewed'].includes(draft.state)||!uuid(draft.draft_id))throw new Problem(409,'La solicitud ya está en emisión o revisión');
   makeIssueChoice(staffId,draft.draft_id,'0'.repeat(64),999999999,draft.snapshot);
-  const review=await scriptRead('commercial_issue_review',{test_mode:false,staff_id:staffId,draft_id:draft.draft_id,snapshot:draft.snapshot});
+  const review=await scriptRead('commercial_issue_review',{test_mode:!!pilot,staff_id:staffId,draft_id:draft.draft_id,snapshot:draft.snapshot});
   if(!price(review?.approved_total_cents)||!digest(review?.review_hash))throw new Problem(409,'No se obtuvo una valoración comercial verificada');
   const ex=nowSeconds()+300;
   const stored=await command(db,staffId,key,'review',{approved_total_cents:review.approved_total_cents,review_hash:review.review_hash,expires_at:ex});
   if(!stored)throw new Problem(409,'La solicitud cambió; vuelve a revisar');
-  return {request_id:key,reviewed_total_cents:review.approved_total_cents,confirmation_ticket:await makeTicket(staffId,key,review.approved_total_cents,review.review_hash,ex),currency:'EUR'};
+  if(pilot&&!await pilotOffer(db,pilot,'prepare',staffId,key,stored))
+   throw new Problem(409,'La única prueba interna disponible ya está vinculada o ha caducado');
+  return {request_id:key,reviewed_total_cents:review.approved_total_cents,confirmation_ticket:await makeTicket(staffId,key,review.approved_total_cents,review.review_hash,ex),currency:'EUR',...(pilot?{pilot:true}:{})};
  }
  const current=await command(db,staffId,key,'read');
  if(!current)throw new Problem(404,'No se encontró una solicitud propia');
@@ -161,20 +193,37 @@ export async function handlePanelIssue(db:any,staffId:string,body:any,testMode:u
   const none={request_id:key,state:current.state==='issuing'?'pending':'review',delivery:current.state==='issuing'?'uncertain':'not_started'};
   if(!['issuing','pending','review'].includes(current.state)||!current.review_hash)return current.receipt??none;
   try {
-   const read=await scriptRead('commercial_issue_status',{test_mode:false,staff_id:staffId,draft_id:current.draft_id,review_hash:current.review_hash});
-   return read?safeReceipt(read,key):current.receipt??none;
+   if(pilot&&!((await pilotOffer(db,pilot,'read',staffId,key,current))?.consumed))return current.receipt??none;
+   const read=await scriptRead(pilot?'commercial_issue_pilot_status':'commercial_issue_status',{test_mode:!!pilot,staff_id:staffId,draft_id:current.draft_id,review_hash:current.review_hash});
+   return read?{...safeReceipt(read,key),...(pilot?{pilot:true}:{})}:current.receipt??none;
   }catch{return current.receipt??none;}
  }
  if(body.authorize!==true||body.authorize_internal_copy!==true)throw new Problem(422,'Confirma la generación y la copia interna');
  if(!await ticketMatches(staffId,key,body.reviewed_total_cents,body.confirmation_ticket,current))
   throw new Problem(409,'La revisión ha cambiado o ha caducado');
- const choice=makeIssueChoice(staffId,current.draft_id,current.review_hash,current.reviewed_total_cents,current.snapshot);
- const claim=await command(db,staffId,key,'claim',{review_hash:current.review_hash,approved_total_cents:body.reviewed_total_cents});
- if(!claim)throw new Problem(409,'La solicitud ya ha iniciado la emisión; consulta su estado');
+ let choice=makeIssueChoice(staffId,current.draft_id,current.review_hash,current.reviewed_total_cents,current.snapshot);
+ if(pilot){
+  if(current.snapshot?.client_name!==PILOT_MARK)throw new Problem(409,'La solicitud no está marcada para uso interno');
+  const offer=await pilotOffer(db,pilot,'read',staffId,key,current);
+  if(!offer||offer.consumed||Date.parse(offer.expires_at)<=Date.now())throw new Problem(409,'Prueba interna ya utilizada o caducada');
+  const pin={permit_id:offer.permit_id,folder_id:offer.folder_id,group_id:offer.group_id,expires_at:offer.expires_at};
+  choice=validateIssueWire({...choice,test_mode:true,pilot_permit:pin});
+  const r=await db.rpc('consume_panel_quote_pilot',{
+   p_permit:pin.permit_id,p_staff:staffId,p_request:key,p_draft:current.draft_id,p_review:current.review_hash,p_total:current.reviewed_total_cents,
+   p_folder:pin.folder_id,p_group:pin.group_id,p_authorized:true,
+  });
+  const granted=r?.data;
+  if(r.error||!granted||granted.permit_id!==pin.permit_id||granted.folder_id!==pin.folder_id||granted.group_id!==pin.group_id||
+     Date.parse(granted.expires_at)!==Date.parse(pin.expires_at))throw new Problem(409,'No se confirmó el permiso de prueba interna');
+ }else{
+  const claim=await command(db,staffId,key,'claim',{review_hash:current.review_hash,approved_total_cents:body.reviewed_total_cents});
+  if(!claim)throw new Problem(409,'La solicitud ya ha iniciado la emisión; consulta su estado');
+ }
  let receipt;
  try{
-  receipt=safeReceipt(await signedPanelIssueOnce('commercial_issue_confirmed',choice,key),key);
+  receipt=safeReceipt(await signedPanelIssueOnce(pilot?'commercial_issue_pilot_confirmed':'commercial_issue_confirmed',choice,key),key);
  }catch{receipt={request_id:key,state:'review',delivery:'uncertain'};}
+ if(pilot)receipt={...receipt,pilot:true};
  await command(db,staffId,key,'finish',{state:receipt.state,receipt});
  return receipt;
 }
