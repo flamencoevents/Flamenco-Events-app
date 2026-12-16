@@ -388,8 +388,8 @@ function renderQuoteWizard(){
  const staff='<p class="fe-muted" data-wiz-staff aria-live="polite">Selecciona los productos para estimar la formación.</p>';
  const extras=renderQuoteClientType()+'<label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label data-fe-quote-total>Precio final conjunto (€)<input name="price" inputmode="decimal" maxlength="10" placeholder="Pendiente de calcular"></label>';
  return '<div class="fe-quote-head"><a href="#inicio" data-wiz-leave>‹ Volver al Panel Comercial</a><h2>Nuevo presupuesto</h2><ol class="fe-quote-progress" aria-label="Pasos del presupuesto">'+QUOTE_STEPS.map((title,i)=>'<li data-step-marker="'+i+'"'+(i===0?' aria-current="step"':'')+'><a href="'+quoteStepLink(i)+'" data-quote-jump="'+i+'"'+(i===0?' aria-current="step"':'')+'><span>'+(i+1)+'</span>'+title+'</a></li>').join('')+'</ol></div>'
- +'<form class="fe-card" data-fe-request="presupuesto" data-quote-wizard data-step="0" novalidate><input type="hidden" name="quote_mode" value="bundle"><input type="hidden" name="quote_wizard" value="1">'
- +quoteStep(0,(/[?&]prueba=cargar(?:&|$)/.test(root.location?.search||'')?'<p><button type="button" class="fe-alt" data-wiz-load-pilot>Cargar datos de prueba</button></p>':'')+quoteFields('<label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Fecha del evento<input type="date" name="event_date" required></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Localidad o recinto"></label>'))
+ +'<form class="fe-card" data-fe-request="presupuesto" data-quote-wizard data-step="0" novalidate><input type="hidden" name="quote_mode" value="bundle"><input type="hidden" name="quote_wizard" value="1"><p class="fe-pilot-actions"><button type="button" class="fe-alt" data-wiz-load-pilot hidden>Cargar datos de prueba</button></p>'
+ +quoteStep(0,quoteFields('<label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Fecha del evento<input type="date" name="event_date" required></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Localidad o recinto"></label>'))
  +quoteStep(1,quoteFields('<label>¿Cuántos servicios quiere el cliente?<select name="wizard_services">'+WIZARD_COUNTS+'</select></label><label data-wiz-option-count>¿Cuántas opciones incluimos en el mismo presupuesto?<select name="wizard_options">'+WIZARD_COUNTS+'</select></label><label>Personal técnico adicional (si aplica)<input name="wizard_tech" type="number" min="0" max="30" placeholder="Por confirmar"></label>')+'<p class="fe-muted" data-fe-quote-mode-note aria-live="polite"></p>'+product+staff)
  +quoteStep(2,quoteFields('<label>Transporte<select name="transport"><option value="">Selecciona una modalidad</option><option value="Coche">Vehículo/s</option><option value="Avión">Avión</option><option value="Mixto">Avión y vehículo</option><option value="Por determinar">Por determinar</option></select></label>')
  +'<fieldset data-wiz-cars class="fe-quote-detail-group" hidden disabled><legend>En vehículo</legend>'+quoteFields('<label>¿Cuántos coches viajan?<select name="car_count">'+Array.from({length:10},(_,i)=>'<option>'+(i+1)+'</option>').join('')+'</select></label><label>Peajes totales (€)<input name="quote_tolls" inputmode="decimal" maxlength="10" placeholder="Sin indicar"></label>')+'<p class="fe-muted">Por cada coche: kilómetros de ida × 2 (ida y vuelta) × 0,16 €/km.</p>'+Array.from({length:10},(_,i)=>quoteVehicle(i)).join('')+'</fieldset>'
@@ -1020,11 +1020,21 @@ function renderBodas(){
  '<p><a href="https://www.bodas.net/emp-Acceso.php" target="_blank" rel="noopener noreferrer">Abrir área de empresas de Bodas.net</a></p>'+
  '<p class="fe-muted">El envío automático está pendiente de conectar el WhatsApp Business de Azahara.</p></div>';
 }
+async function offerQuotePilot(form){
+ const owner=quoteDraftOwner,button=form?.querySelector('[data-wiz-load-pilot]');
+ if(!button||!owner||actor?.id!==owner||!database?.functions?.invoke||form.dataset.pilotChecked===owner)return;
+ form.dataset.pilotChecked=owner;
+ try{
+  const result=await database.functions.invoke('quote-bridge',{body:{operation:'commercial_issue_capabilities'}});
+  if(!currentIssueForm(form,owner))return;
+  button.hidden=result.error||result.data?.enabled!==true||result.data?.pilot!==true;
+ }catch{if(currentIssueForm(form,owner))delete form.dataset.pilotChecked;}
+}
 function render(){const host=el('fe-commercial-dashboard');if(!host)return;host.parentElement.dataset.feCommercialSection=active;if(active==='inicio')host.innerHTML=renderCalendar();if(active==='fechas')host.innerHTML=renderClosed();if(active==='presupuesto'){
  const open=host.querySelector('form[data-quote-wizard]');
- if(open){restoreQuoteDraft(open);drawQuoteIssue(open);return;} // Server refreshes must not rebuild the editor.
+ if(open){restoreQuoteDraft(open);drawQuoteIssue(open);void offerQuotePilot(open);return;} // Server refreshes must not rebuild the editor.
  if(host.querySelector('[data-quote-receipt]'))return;
- host.innerHTML=renderRequest(active);const form=host.querySelector('form[data-quote-wizard]');syncQuoteWizard(form);restoreQuoteDraft(form);drawQuoteIssue(form);
+ host.innerHTML=renderRequest(active);const form=host.querySelector('form[data-quote-wizard]');syncQuoteWizard(form);restoreQuoteDraft(form);drawQuoteIssue(form);void offerQuotePilot(form);
  }else if(active==='contrato'){host.innerHTML=renderRequest(active);}if(active==='enviados')host.innerHTML=renderSent();if(active==='clientes')host.innerHTML=renderClients();if(active==='bodas')host.innerHTML=renderBodas();if(active==='otras')host.innerHTML='<h2>Funciones adicionales</h2><p class="fe-muted">Acceso al sistema previo de solicitudes, mensajes, tareas, avisos, cambios solicitados y herramientas auxiliares. Este apartado mantiene los controles existentes.</p>';}
 let quoteIssueController=null;
 function getQuoteIssueController(){
