@@ -130,11 +130,36 @@ function safeReceipt(data:any,key:string){
  return {request_id:key,state,...(file?{pdf_url:'https://drive.google.com/file/d/'+file+'/view'}:{}),delivery:accepted?'accepted':uncertain?'uncertain':'not_started'};
 }
 
+export function exactScopedRealChoice(choice:any,permit:any,now=Date.now()){
+ const expected=['draft_id','expires_at','folder_id','group_id','number_floor','release_id','request_id','review_hash','staff_id','total_cents'].join(',');
+ if(!choice||choice.test_mode!==false||choice.confirm_action!=='issue'||choice.internal_delivery_allowed!==true||
+    choice.pilot_permit!==undefined||choice.real_release!==undefined||
+    typeof choice.snapshot?.client_name!=='string'||/^PRUEBA INTERNA/i.test(choice.snapshot.client_name.trim())||
+    !permit||Object.keys(permit).sort().join(',')!==expected||
+    ![permit.release_id,permit.staff_id,permit.request_id,permit.draft_id].every(uuid)||
+    permit.staff_id!==choice.staff_id||permit.draft_id!==choice.draft_id||permit.review_hash!==choice.review_hash||
+    permit.total_cents!==choice.approved_total_cents||!price(permit.total_cents)||!digest(permit.review_hash)||
+    !ID.test(permit.folder_id||'')||!GROUP.test(permit.group_id||'')||
+    typeof permit.expires_at!=='string'||!(Date.parse(permit.expires_at)>now&&Date.parse(permit.expires_at)<=now+600000))
+  throw new Problem(409,'No hay un permiso real exacto para esta revisión');
+ const floor=permit.number_floor;
+ if(!floor||Object.keys(floor).sort().join(',')!=='correlativo,year'||!/^\d{2}$/.test(floor.year)||
+    !Number.isSafeInteger(floor.correlativo)||floor.correlativo<0||floor.correlativo>99998)
+  throw new Problem(409,'La numeración comercial no se pudo verificar');
+ return {...choice,real_release:permit};
+}
+
 export async function signedPanelIssueOnce(operation:string,choice:any,requestId:string){
  const test=operation==='commercial_issue_pilot_confirmed';
- if(!uuid(requestId)||!['commercial_issue_confirmed','commercial_issue_pilot_confirmed'].includes(operation)||
-    (test?(choice.test_mode!==true||!choice.pilot_permit):(choice.test_mode===true||!!choice.pilot_permit)))
+ const scoped=operation==='commercial_issue_scoped_real_confirmed';
+ if(!uuid(requestId)||!['commercial_issue_confirmed','commercial_issue_pilot_confirmed','commercial_issue_scoped_real_confirmed'].includes(operation)||
+    (test?(choice.test_mode!==true||!choice.pilot_permit):(choice.test_mode===true||!!choice.pilot_permit))||
+    (scoped?choice.real_release?.request_id!==requestId:choice.real_release!==undefined))
   throw new Error('Unsupported write');
+ if(scoped){
+  const {real_release,...wire}=choice;
+  exactScopedRealChoice(wire,real_release);
+ }
  const {secret}=settings(),timestamp=String(nowSeconds());
  const payload=JSON.stringify({...choice,operation,request_id:requestId});
  const envelope=JSON.stringify({kind:'fe_app_bridge',timestamp,payload,signature:await mac(secret,'request:'+timestamp+'.'+payload)});
@@ -191,11 +216,19 @@ export async function handlePanelIssue(db:any,staffId:string,body:any,testMode:u
  if(!current)throw new Problem(404,'No se encontró una solicitud propia');
  if(op==='commercial_issue_status'){
   const none={request_id:key,state:current.state==='issuing'?'pending':'review',delivery:current.state==='issuing'?'uncertain':'not_started'};
-  if(!['issuing','pending','review'].includes(current.state)||!current.review_hash)return current.receipt??none;
+  // A registered PDF can be ready before the independent WhatsApp copy.
+  // Read only from the original signed operation; this never resumes a write.
+  const awaitingCopy=current.state==='ready'&&current.receipt?.delivery!=='accepted';
+  if((!['issuing','pending','review'].includes(current.state)&&!awaitingCopy)||!current.review_hash)return current.receipt??none;
   try {
    if(pilot&&!((await pilotOffer(db,pilot,'read',staffId,key,current))?.consumed))return current.receipt??none;
    const read=await scriptRead(pilot?'commercial_issue_pilot_status':'commercial_issue_status',{test_mode:!!pilot,staff_id:staffId,draft_id:current.draft_id,review_hash:current.review_hash});
-   return read?{...safeReceipt(read,key),...(pilot?{pilot:true}:{})}:current.receipt??none;
+   if(!read)return current.receipt??none;
+   const latest=safeReceipt(read,key);
+   if(awaitingCopy&&current.receipt?.pdf_url){
+    if(latest.pdf_url!==current.receipt.pdf_url)return current.receipt;
+   }
+   return {...latest,...(pilot?{pilot:true}:{})};
   }catch{return current.receipt??none;}
  }
  if(body.authorize!==true||body.authorize_internal_copy!==true)throw new Problem(422,'Confirma la generación y la copia interna');
