@@ -40,7 +40,7 @@ test('three services keep one total and are not passed to the incompatible bot',
  assert.match(row.event_description,/Servicio 3: Sonorización/);
  assert.equal(api.formatRequest(row),'');
  const card=api.renderSavedRequest(row);
- assert.match(card,/Importe indicado:/);
+ assert.match(card,/Importe indicado<\/dt><dd>1850,25/);
  assert.doesNotMatch(card,/wa\.me|data-fe-copy/);
 });
 test('alternatives each retain their exact amount and are never summed',()=>{
@@ -236,7 +236,7 @@ test('VAT estimate distinguishes the three fiscal modes, with review and unresol
  const base={quote_wizard:'1',catalog_service:'Cuadro de baile Suite Flamenca II'};
  const cash=api.quoteSummary(form({...base,quote_fiscal_mode:'individual_full_invoice'}));
  assert.match(cash,/IVA \(21 % orientativo\)<\/dt><dd>210,00/);
- assert.match(cash,/Total orientativo según modalidad<\/dt><dd>1210,00/);
+ assert.match(cash,/Total del presupuesto \(orientativo\)<\/dt><dd>1210,00/);
  const reservation=api.quoteSummary(form({...base,quote_fiscal_mode:'individual_reservation'}));
  assert.match(reservation,/IVA de la reserva \(21 % orientativo\)<\/dt><dd>54,93/);
  assert.match(reservation,/IVA del resto del servicio<\/dt><dd>Pendiente de revisión/);
@@ -246,20 +246,21 @@ test('VAT estimate distinguishes the three fiscal modes, with review and unresol
  assert.match(business,/Datos del evento[\s\S]*Datos económicos/);
  const review=api.quoteSummary(form({...base,quote_fiscal_mode:'business_full_invoice',quote_vat:'review'}));
  assert.doesNotMatch(review,/247,06/);
- assert.match(review,/IVA<\/dt><dd>Pendiente de cálculo o revisión/);
+ assert.match(review,/IVA<\/dt><dd>Revisar antes de emitir/);
 });
 
 test('saved receipt shows the same indicative total from preserved inputs, never the placeholder',()=>{
  api.setRates('fictional-admin',[['3.2',100000],['2.1',89700]]);
  const single=saved({quote_wizard:'1',catalog_service:'Cuadro de baile Suite Flamenca II',commission:'Sí · 10%',quote_fiscal_mode:'individual_full_invoice'});
- assert.match(api.renderSavedRequest(single),/Total del presupuesto \(orientativo\): 1331,00/);
+ assert.match(api.renderSavedRequest(single),/Total del presupuesto \(orientativo\)<\/dt><dd>1331,00/);
  assert.doesNotMatch(api.renderSavedRequest(single),/Total conjunto pendiente de calcular/);
  assert.match(single.request_notes,/Comisión: Sí · 10%/);
  const unknown=saved({quote_wizard:'1',catalog_service:'custom',quote_detail_0:'Ensayo'});
- assert.doesNotMatch(api.renderSavedRequest(unknown),/Total conjunto pendiente de calcular|Total del presupuesto/);
+ assert.doesNotMatch(api.renderSavedRequest(unknown),/Total conjunto pendiente de calcular|Total del presupuesto \(orientativo\)/);
+ assert.match(api.renderSavedRequest(unknown),/No disponible con los datos actuales/);
  const alternatives=saved({quote_wizard:'1',quote_mode:'alternatives',catalog_service:'Cuadro de baile Suite Flamenca II',catalog_second:'Dúo Son del Alma',quote_fiscal_mode:'individual_reservation'});
- assert.match(api.renderSavedRequest(alternatives),/Opción 1 · Total del presupuesto/);
- assert.match(api.renderSavedRequest(alternatives),/Opción 2 · Total del presupuesto/);
+ assert.match(api.renderSavedRequest(alternatives),/<h5>Opción 1<\/h5>[\s\S]*?Total del presupuesto/);
+ assert.match(api.renderSavedRequest(alternatives),/<h5>Opción 2<\/h5>[\s\S]*?Total del presupuesto/);
 });
 
 test('verified pilot annotation shows the same private PDF in a separate section only',()=>{
@@ -312,4 +313,22 @@ test('sent quote states save using the latest version and reject stale edits',as
  assert.equal(callList[1][1].p_expected_at,version);
  assert.equal(control.value,'CONFIRMADO');
  assert.match(note.textContent,/Recarga/);
+});
+
+test('saved Suite Flamenca I quote keeps the same transport, commission, IVA and total as step seven',()=>{
+ const fields={quote_wizard:'1',quote_product_0:'3',catalog_service:'Cuadro de baile Suite Flamenca I',
+  transport:'Coche',car_count:'1',car_origin_0:'Granada',car_km_0:'125',lodging_artists:'0',
+  commission:'Sí · 10%',quote_fiscal_mode:'individual_reservation'};
+ const row=saved(fields);
+ api.setRates('fictional-admin',[]);
+ assert.match(api.renderSavedRequest(row),/data-quote-retry-rates/);
+ assert.doesNotMatch(api.renderSavedRequest(row),/Total del presupuesto \(orientativo\)/);
+ api.setRates('fictional-admin',[['3.1',100000]]);
+ const receipt=api.renderSavedRequest(row),preview=api.quoteSummary(form(fields));
+ for(const label of [/Kilometraje · vehículo 1<\/dt><dd>40,00/,/Comisión wedding \(10 %\)<\/dt><dd>104,00/,/IVA de la reserva/]) {
+  assert.match(receipt,label);assert.match(preview,label);
+ }
+ const total=html=>html.match(/Total del presupuesto \(orientativo\)<\/dt><dd>([^<]+)/)?.[1];
+ assert.ok(total(preview));assert.equal(total(receipt),total(preview));
+ assert.equal(api.quoteSpecRecord(row).totalCents,null);
 });
