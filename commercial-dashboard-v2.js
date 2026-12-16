@@ -389,7 +389,7 @@ function renderQuoteWizard(){
  const extras=renderQuoteClientType()+'<label>Comisión wedding<select name="commission"><option>No</option><option>Sí · 10%</option></select></label><label>Sonido e iluminación<select name="sound"><option>Por determinar</option><option>Sí</option><option>No</option></select></label><label>Tarima<select name="stage"><option>No</option><option>Sí</option><option>Por determinar</option></select></label><label data-fe-quote-total>Precio final conjunto (€)<input name="price" inputmode="decimal" maxlength="10" placeholder="Pendiente de calcular"></label>';
  return '<div class="fe-quote-head"><a href="#inicio" data-wiz-leave>‹ Volver al Panel Comercial</a><h2>Nuevo presupuesto</h2><ol class="fe-quote-progress" aria-label="Pasos del presupuesto">'+QUOTE_STEPS.map((title,i)=>'<li data-step-marker="'+i+'"'+(i===0?' aria-current="step"':'')+'><a href="'+quoteStepLink(i)+'" data-quote-jump="'+i+'"'+(i===0?' aria-current="step"':'')+'><span>'+(i+1)+'</span>'+title+'</a></li>').join('')+'</ol></div>'
  +'<form class="fe-card" data-fe-request="presupuesto" data-quote-wizard data-step="0" novalidate><input type="hidden" name="quote_mode" value="bundle"><input type="hidden" name="quote_wizard" value="1">'
- +quoteStep(0,quoteFields('<label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Fecha del evento<input type="date" name="event_date" required></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Localidad o recinto"></label>'))
+ +quoteStep(0,(/[?&]prueba=cargar(?:&|$)/.test(root.location?.search||'')?'<p><button type="button" class="fe-alt" data-wiz-load-pilot>Cargar datos de prueba</button></p>':'')+quoteFields('<label>Cliente<input name="client_name" required maxlength="160" placeholder="Nombre o empresa"></label><label>Fecha del evento<input type="date" name="event_date" required></label><label>Lugar<input name="venue" required maxlength="200" placeholder="Localidad o recinto"></label>'))
  +quoteStep(1,quoteFields('<label>¿Cuántos servicios quiere el cliente?<select name="wizard_services">'+WIZARD_COUNTS+'</select></label><label data-wiz-option-count>¿Cuántas opciones incluimos en el mismo presupuesto?<select name="wizard_options">'+WIZARD_COUNTS+'</select></label><label>Personal técnico adicional (si aplica)<input name="wizard_tech" type="number" min="0" max="30" placeholder="Por confirmar"></label>')+'<p class="fe-muted" data-fe-quote-mode-note aria-live="polite"></p>'+product+staff)
  +quoteStep(2,quoteFields('<label>Transporte<select name="transport"><option value="">Selecciona una modalidad</option><option value="Coche">Vehículo/s</option><option value="Avión">Avión</option><option value="Mixto">Avión y vehículo</option><option value="Por determinar">Por determinar</option></select></label>')
  +'<fieldset data-wiz-cars class="fe-quote-detail-group" hidden disabled><legend>En vehículo</legend>'+quoteFields('<label>¿Cuántos coches viajan?<select name="car_count">'+Array.from({length:10},(_,i)=>'<option>'+(i+1)+'</option>').join('')+'</select></label><label>Peajes totales (€)<input name="quote_tolls" inputmode="decimal" maxlength="10" placeholder="Sin indicar"></label>')+'<p class="fe-muted">Por cada coche: kilómetros de ida × 2 (ida y vuelta) × 0,16 €/km.</p>'+Array.from({length:10},(_,i)=>quoteVehicle(i)).join('')+'</fieldset>'
@@ -772,6 +772,32 @@ function validateQuoteStep(form,i){
  return true;
 }
 async function handleQuoteWizardClick(e){
+ const pilotButton=e.target.closest('[data-wiz-load-pilot]');
+ if(pilotButton){
+  const form=pilotButton.closest('[data-quote-wizard]'),owner=quoteDraftOwner;
+  if(!currentIssueForm(form,owner))return;
+  if(form.dataset.dirty==='1'||form.elements.client_name.value||form.elements.venue.value||form.elements.event_date.value){
+   failQuoteStep(form,'No se han modificado los datos. Abre un presupuesto nuevo para cargar la prueba interna.');return;
+  }
+  pilotButton.disabled=true;
+  try{
+   const r=await database.functions.invoke('quote-bridge',{body:{operation:'commercial_issue_capabilities'}});
+   if(!currentIssueForm(form,owner)||form.dataset.dirty==='1')return;
+   if(r.error||r.data?.enabled!==true||r.data?.pilot!==true){failQuoteStep(form,'La prueba interna no está disponible en esta cuenta o ya ha caducado.');return;}
+   const values={client_name:'PRUEBA INTERNA · SIN VALIDEZ COMERCIAL',event_date:'2027-04-15',venue:'Granada',
+    wizard_services:'1',wizard_options:'1',quote_product_0:'1',event_description:'Un pase de 30 min.',
+    transport:'Coche',car_count:'1',car_origin_0:'Granada',car_km_0:'0',lodging_artists:'0',
+    quote_fiscal_mode:'individual_reservation',commission:'No',sound:'Sí',stage:'No'};
+   for(const [k,v] of Object.entries(values))form.elements[k].value=v;
+   syncQuoteWizard(form);
+   form.elements.catalog_service.value='Guitarra flamenca solista';
+   syncQuoteWizard(form);form.dataset.dirty='1';
+   quoteWizardStep(form,QUOTE_LAST_STEP);
+   failQuoteStep(form,'Datos ficticios cargados. No se ha generado ni enviado nada.');
+  }catch{if(currentIssueForm(form,owner))failQuoteStep(form,'No se pudo comprobar el permiso de prueba interna.');}
+  finally{pilotButton.disabled=false;}
+  return;
+ }
  if(e.target.closest('[data-quote-retry-rates]')){void loadQuoteRates({retry:true});return;}
  const leave=e.target.closest('[data-wiz-leave]');
  if(leave){const draft=root.document.querySelector('[data-quote-wizard][data-dirty="1"]');if(draft&&getQuoteIssueController()?.recover(quoteDraftOwner,draft.dataset.quoteId))return;if(draft){if(!root.confirm('¿Volver al panel y descartar este borrador?')){e.preventDefault();return;}draft.removeAttribute('data-dirty');quoteClosed(quoteDraftOwner,draft.dataset.quoteId,true);clearQuoteDraft(quoteDraftOwner,draft.dataset.quoteId);}return;}
