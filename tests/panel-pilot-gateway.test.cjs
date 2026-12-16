@@ -58,6 +58,7 @@ const review={operation:'commercial_issue_review',request_id:req,form};
  let used=false,offer=false,wire,posts=0;
  const rpc=db.rpc;
  db.rpc=async(name,q)=>{
+  if(name==='panel_quote_pilot_window')return {data:q.p_staff===staff?{staff_id:staff,folder_id:folder,group_id:group,expires_at:expires}:null};
   if(name==='panel_quote_pilot_offer'){
    a.equal(q.p_staff,staff);a.equal(q.p_request,req);a.equal(q.p_folder,folder);a.equal(q.p_group,group);
    if(q.p_cmd==='prepare')offer=true;
