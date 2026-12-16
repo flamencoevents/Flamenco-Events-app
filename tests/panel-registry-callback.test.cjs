@@ -66,3 +66,17 @@ test('test mode, missing acknowledgement, or mismatched receipt cannot authorize
   await a.rejects(handler(await asRequest(),pin,()=>({db:{rpc:async()=>result},testMode:async()=>false}),clock),{status});
  }
 });
+test('pilot registry uses different HMAC domain, mode, pinned group, permit and test sequence',async()=>{
+ const group='12345@g.us',permit=randomUUID(),native={...proof,quote_number:'X26-P000123',test_mode:true,permit_id:permit,group_id:group};
+ const scoped={...pin,pilotGroup:group};
+ const req=doc=>asRequest(doc,{signDomain:'fe-panel-pilot-pdf-registry-v1.request:'});
+ await a.rejects(handler(await asRequest(native),scoped,badAccess,clock),{status:401});
+ await a.rejects(handler(await req({...native,quote_number:'15526'}),scoped,badAccess,clock),{status:422});
+ await a.rejects(handler(await req({...native,group_id:'7@g.us'}),scoped,badAccess,clock),{status:422});
+ await a.rejects(handler(await req(native),scoped,()=>({db:null,testMode:async()=>false}),clock),{status:409});
+ const out=await handler(await req(native),scoped,()=>({testMode:async()=>true,db:{async rpc(n,p){
+  a.equal(n,'panel_quote_pilot_pdf_receipt');a.equal(p.p_permit,permit);a.equal(p.p_group,group);a.equal(p.p_test_number,'X26-P000123');
+  return {data:{listed:true,fileId:proof.file_id,reviewHash:proof.review_hash,sourceKey:'X26-P000123-v1',copyAllowed:true}};
+ }}}),clock);
+ a.equal(out.signature,await mac(pin.secret,'fe-panel-pilot-pdf-registry-v1.response:'+out.timestamp+'.'+out.payload));
+});
