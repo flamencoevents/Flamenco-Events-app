@@ -1085,6 +1085,7 @@ function currentIssueForm(form,owner){
  return active==='presupuesto'&&form?.isConnected&&owner===quoteDraftOwner&&owner===actor?.id&&form.dataset.quoteOwner===owner;
 }
 function quoteIssueMessage(state){
+ if(state.phase==='awaiting_release')return 'Importe revisado. Este borrador todavía no está autorizado para emisión real. Volver a revisar no genera ni envía nada.';
  const out=state.receipt;
  if(state.phase==='reviewing')return 'Guardando el borrador y verificando el importe. Aún no se ha solicitado ningún PDF.';
  if(state.phase==='review_ready'&&state.pilot)return 'Prueba interna sin validez comercial. La confirmación crea un PDF marcado en Drive y manda una sola copia al grupo interno. No se envía al cliente.';
@@ -1110,15 +1111,14 @@ function drawQuoteIssue(form,forceFocus=false){
  if(!pane){pane=root.document.createElement('section');pane.className='fe-card fe-quote-issue';pane.setAttribute('data-quote-issue-panel','');form.after(pane);}
  const statusOnly=['result','status_only','review_failed','status_failed','uncertain'].includes(state.phase);
  const approval=state.phase==='review_ready'&&state.quote;
- const retryReview=controller.canRetryReview?.(owner,id)===true&&
-   String(form.elements.namedItem('client_name')?.value||'').trim().toUpperCase().replace(/\s*·\s*/g,' ').replace(/\s+/g,' ')==='PRUEBA INTERNA SIN VALIDEZ COMERCIAL';
+ const retryReview=controller.canRetryReview?.(owner,id)===true;
  const complete=state.phase==='result'&&state.receipt?.state==='ready'&&state.receipt.delivery==='accepted';
  pane.innerHTML='<h3 tabindex="-1">'+(approval?(state.pilot?'Revisa el importe de la prueba interna':'Revisa el importe oficial del PDF'):(state.pilot||state.receipt?.pilot?'Estado de la prueba interna':'Estado del presupuesto'))+'</h3>'+
-  (approval?'<p><strong>'+safe(QUOTE_PRICE.format(state.quote.total/100))+'</strong></p>':'')+
+  ((approval||state.phase==='awaiting_release')&&state.quote?'<p><strong>'+safe(QUOTE_PRICE.format(state.quote.total/100))+'</strong></p>':'')+
   '<p role="status">'+safe(quoteIssueMessage(state))+'</p>'+
   (state.receipt?.url?docLink(state.receipt.url,'Abrir PDF en Drive'):'')+
   (approval?'<p><button type="button" data-quote-issue-confirm>'+(state.pilot?'Confirmar prueba interna':'Confirmar y enviar copia interna')+'</button></p>':'')+
-  (retryReview?'<p><button type="button" data-quote-issue-retry>Volver a revisar esta prueba</button></p>':'')+
+  (retryReview?'<p><button type="button" data-quote-issue-retry>'+(state.pilot||state.receipt?.pilot||/^PRUEBA INTERNA/i.test(String(form.elements.namedItem('client_name')?.value||''))?'Volver a revisar esta prueba':'Volver a revisar este presupuesto')+'</button></p>':'')+
   (statusOnly&&!complete?'<p><button type="button" class="fe-alt" data-quote-issue-status>Consultar estado</button></p>':'');
  if(forceFocus)pane.querySelector('h3')?.focus();
  if(complete&&!quoteClosed(owner,id)){
