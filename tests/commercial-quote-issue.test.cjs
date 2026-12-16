@@ -104,3 +104,14 @@ test('ordinary wizard notes ending with an unfilled price are canonically trimme
  assert.equal(x.calls[1].form.request_notes,row.request_notes);
  assert.equal(padded.request_notes.endsWith(' '),true);
 });
+test('a configured internal pilot is explicit and rejects ordinary customer forms before review',async()=>{
+ const mark='PRUEBA INTERNA · SIN VALIDEZ COMERCIAL';
+ const x=wiring(({operation})=>operation==='commercial_issue_capabilities'?{data:{version:1,enabled:true,pilot:true}}:
+  operation==='commercial_issue_review'?{data:{...reviewed.data,pilot:true}}:
+  {data:{request_id:id,state:'ready',pdf_url:url,delivery:'accepted',pilot:true}});
+ const ordinary=await x.start();
+ assert.equal(ordinary.reason,'pilot_only');assert.equal(x.calls.length,1);
+ const r=await x.start({row:{...row,client_name:mark}});
+ assert.equal(r.phase,'review_ready');assert.equal(r.pilot,true);
+ assert.equal((await x.app.confirm(owner,id,()=>true)).receipt.pilot,true);
+});

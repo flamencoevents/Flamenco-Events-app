@@ -2,6 +2,7 @@
 (function(root){
 'use strict';
 const UUID=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const PILOT_MARK='PRUEBA INTERNA · SIN VALIDEZ COMERCIAL';
 const capsOp='commercial_issue_capabilities',reviewOp='commercial_issue_review',issueOp='commercial_issue_quote',statusOp='commercial_issue_status';
 const keys=['client_name','venue','event_date','event_description','request_notes'];
 const max=[160,200,10,5000,3000];
@@ -58,14 +59,16 @@ function freezeForm(row){
 function parseReview(data,id){
  if(data?.request_id!==id||data.currency!=='EUR'||!cents(data.reviewed_total_cents)||typeof data.confirmation_ticket!=='string'||
     !/^[A-Za-z0-9_.-]{16,512}$/.test(data.confirmation_ticket))return null;
- return {total:data.reviewed_total_cents,ticket:data.confirmation_ticket};
+ if(data.pilot!==undefined&&data.pilot!==true)return null;
+ return {total:data.reviewed_total_cents,ticket:data.confirmation_ticket,...(data.pilot?{pilot:true}:{})};
 }
 function receipt(data,id){
  if(data?.request_id!==id||!['pending','ready','review'].includes(data.state)||!['not_started','accepted','uncertain'].includes(data.delivery))return null;
  let url='';
  if(typeof data.pdf_url==='string'&&/^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]{20,100}\/view(?:\?resourcekey=[A-Za-z0-9_-]{1,160})?$/.test(data.pdf_url))url=data.pdf_url;
  if((data.state==='ready'&&!url)||(data.delivery==='accepted'&&!url)||(data.pdf_url&&!url))return null;
- return {state:data.state,delivery:data.delivery,url};
+ if(data.pilot!==undefined&&data.pilot!==true)return null;
+ return {state:data.state,delivery:data.delivery,url,...(data.pilot?{pilot:true}:{})};
 }
 function markerKey(owner,id){return 'flamenco-events:staff:quote-issue-state:v1:'+owner+':'+id;}
 function marker(stores,owner,id,value){
@@ -101,13 +104,15 @@ function create(invoke,remember){
   // Known legacy route responses cannot have launched generation. Unknown network/auth errors do not save or issue.
   if((capability?.data?.version===1&&capability?.data?.enabled===false)||[404,422,501].includes(code))return {phase:'legacy',reason:'unavailable'};
   if(capability?.error||capability?.data?.version!==1||capability?.data?.enabled!==true)return {phase:'unavailable'};
+  const pilot=capability?.data?.pilot===true;
+  if(pilot&&source.client_name!==PILOT_MARK)return {phase:'legacy',reason:'pilot_only'};
   const concurrent=recover(owner,id);if(concurrent)return concurrent;
   if(!remember(owner,id,'review'))return {phase:'unavailable'};
-  const s={owner,id,phase:'reviewing',source};current.set(key(owner,id),s);onReviewing?.(s);
+  const s={owner,id,phase:'reviewing',source,...(pilot?{pilot:true}:{})};current.set(key(owner,id),s);onReviewing?.(s);
   try{
    const reply=await invoke({operation:reviewOp,request_id:id,form:source});
    const parsed=!reply?.error&&parseReview(reply?.data,id);
-   if(!parsed){s.phase='review_failed';return s;}
+   if(!parsed||!!parsed.pilot!==pilot){s.phase='review_failed';return s;}
    s.quote=parsed;s.phase='review_ready';
   }catch{s.phase='review_failed';}
   return s;
