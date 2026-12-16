@@ -830,7 +830,43 @@ function validateContractStep(form,index){
  if(invalid){if(Number(form.dataset.step)!==index)openContractStep(form,index);invalid.reportValidity();return false;}
  return true;
 }
+const CONTRACT_BILLING=Object.freeze({
+ individual_full_invoice:'Particular · pago en efectivo',individual_reservation:'Particular · IVA en la reserva',
+ business_full_invoice:'Empresa · factura completa'
+});
+function validatedContractSource(row,key){
+ if(!row||row.source_key!==key||!/^\d{5,7}$/.test(row.quote_number)||!Number.isInteger(row.revision)
+  ||key!==row.quote_number+'-v'+row.revision||!Object.hasOwn(CONTRACT_BILLING,row.billing_mode)
+  ||!/^20\d{2}-\d{2}-\d{2}$/.test(row.event_date)||Number.isNaN(Date.parse(row.event_date))
+  ||new Date(row.event_date).toISOString().slice(0,10)!==row.event_date||
+  !Number.isInteger(row.service_count)||row.service_count<1||row.service_count>3||
+  typeof row.venue!=='string'||!row.venue.trim()||row.venue.length>200||
+  typeof row.service!=='string'||!row.service.trim()||row.service.length>5000)return null;
+ return row;
+}
+async function openConfirmedContract(button){
+ const owner=actor?.id,key=button.dataset.contractFromQuote;
+ const note=el('fe-compact-status-note');button.disabled=true;
+ try{
+  const result=await database.rpc('commercial_contract_prefill',{p_source_key:key});
+  if(actor?.id!==owner||active!=='enviados'||!button.isConnected)return;
+  const row=validatedContractSource(result.error?null:result.data,key);
+  if(!row){if(note)note.textContent='No hay una revisión confirmada con datos verificables para el contrato.';return;}
+  root.history.pushState(null,'','#contrato');show('contrato');
+  const form=el('fe-commercial-dashboard')?.querySelector('[data-contract-wizard]');if(!form)return;
+  form.dataset.contractReadOnlyHandoff='true';
+  for(const [key,value] of Object.entries({venue:row.venue,event_date:row.event_date,event_description:row.service,service_count:String(row.service_count),quote_number:row.quote_number})){
+   const field=form.elements[key];field.value=value;field.readOnly=true;
+  }
+  form.elements.client_type.value=row.billing_mode==='business_full_invoice'?'Empresa':'Particular';
+  form.elements.client_type.disabled=true;
+  const msg=root.document.createElement('p');msg.textContent='Presupuesto '+row.quote_number+' · revisión '+row.revision+' · '+CONTRACT_BILLING[row.billing_mode]+'. Preparación de solo lectura; aún no genera ni guarda contratos.';
+  form.prepend(msg);form.querySelector('button[type="submit"]').disabled=true;
+ }catch{if(note&&actor?.id===owner&&active==='enviados'&&button.isConnected)note.textContent='No se ha podido verificar el presupuesto confirmado.';}
+ finally{button.disabled=false;}
+}
 function handleContractStepClick(event){
+ const handoff=event.target.closest('[data-contract-from-quote]');if(handoff?.dataset?.contractFromQuote){void openConfirmedContract(handoff);return;}
  const target=event.target.closest('[data-contract-prev],[data-contract-next]'),form=target?.closest('[data-contract-wizard]');
  if(!form)return;
  if(target.hasAttribute('data-contract-prev'))openContractStep(form,0);
@@ -888,7 +924,7 @@ function sentQuotePanelState(row){
  if(status===null&&at===null)return {status:'ENVIADO',at:''};
  return SENT_QUOTE_EDITABLE.includes(status)&&typeof at==='string'&&Number.isFinite(Date.parse(at))?{status,at}:null;
 }
-function compactQuoteRow(number,url,status,trial=false,edit=null){
+function compactQuoteRow(number,url,status,trial=false,edit=null,contractKey=''){
  const options=trial?[[status,status]]:[['ENVIADO','Enviado'],['CONFIRMADO','Confirmado'],['CANCELADO','Cancelado']];
  if(!trial&&!options.some(([value])=>value===status))options.unshift([status,COMMERCIAL_QUOTE_LABELS[status]]);
  const label=trial?'Estado de la prueba interna':'Estado del presupuesto '+number;
@@ -896,7 +932,7 @@ function compactQuoteRow(number,url,status,trial=false,edit=null){
   (docLink(url,number)||safe(number))+'</span><select class="fe-compact-quote-status" aria-label="'+safe(label)+'"'+
   (edit?' data-fe-sent-source="'+safe(edit.source)+'" data-fe-sent-key="'+safe(edit.key)+'" data-fe-sent-at="'+safe(edit.at)+'" data-fe-sent-current="'+safe(status)+'"':' disabled')+'>'+
   options.map(([value,name])=>'<option value="'+safe(value)+'"'+(value===status?' selected':'')+'>'+safe(name)+'</option>').join('')+
-  '</select></li>';
+  '</select>'+(contractKey?'<button type="button" class="fe-alt" data-contract-from-quote="'+safe(contractKey)+'">Preparar contrato</button>':'')+'</li>';
 }
 function renderInternalPilotPdfs(rows){
  const used=new Set();
@@ -927,7 +963,7 @@ function renderSent(){
   const state=typeof item.row.id==='string'&&/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(item.row.id)?sentQuotePanelState(item.row):null;
   rows.push({number:item.number,pdf_url:'',commercial_status:state?.status||'ENVIADO',edit:state?{source:'canva',key:item.row.id,at:state.at}:null});
  }
- const markup=rows.sort(compareQuoteChronology).map(x=>compactQuoteRow(x.number,x.pdf_url,x.commercial_status,false,x.edit)).join('');
+ const markup=rows.sort(compareQuoteChronology).map(x=>compactQuoteRow(x.number,x.pdf_url,x.commercial_status,false,x.edit,latest.get(canonicalQuoteNumber(x.number))?.commercial_status==='CONFIRMADO'?x.source_key:'')).join('');
  return '<h2>Presupuestos enviados</h2>'+(markup?
   '<div id="fe-compact-status-note" class="fe-muted" role="status" aria-live="polite"></div><ul class="fe-compact-quote-list">'+markup+'</ul>':
   '<p>No constan presupuestos sincronizados en el seguimiento comercial.</p>')+renderInternalPilotPdfs(requests);
@@ -1054,6 +1090,7 @@ async function persistQuoteRequest(record,wizard){
  return existing;
 }
 async function onSubmit(e){const form=e.target.closest('[data-fe-request],[data-fe-event],[data-fe-upload-event],[data-fe-upload-ledger],[data-fe-assign-event],[data-fe-assign-ledger],[data-fe-add-artist]');if(!form)return;e.preventDefault();
+ if(form.dataset.contractReadOnlyHandoff==='true')return;
  if(form.hasAttribute('data-contract-wizard')){
   if(Number(form.dataset.step)!==1){if(validateContractStep(form,0))openContractStep(form,1);return;}
   if(!validateContractStep(form,0)||!validateContractStep(form,1))return;
